@@ -1,0 +1,169 @@
+import hashlib
+import json
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from ..auth import get_current_user
+from ..config import settings
+from ..db import get_db
+from ..models import Book, Page, User
+from ..services import elevenlabs as el
+from ..services.illustrator import illustrate_book, regenerate_page
+from ..services.parser import SUPPORTED, paginate, parse_document
+
+router = APIRouter(prefix="/api/books", tags=["books"])
+
+AUDIO_DIR = Path(settings.media_dir) / "audio"
+
+
+def page_out(p: Page) -> dict:
+    return {
+        "index": p.index,
+        "chapter_index": p.chapter_index,
+        "chapter_title": p.chapter_title,
+        "text": p.text,
+        "image_url": p.image_url,
+        "image_status": p.image_status,
+        "scene_prompt": p.scene_prompt,
+    }
+
+
+def book_out(book: Book, with_pages: bool) -> dict:
+    pages = book.pages
+    out = {
+        "id": book.id,
+        "title": book.title,
+        "status": book.status,
+        "palette": book.palette or [],
+        "art_style": book.art_style,
+        "chapters": book.chapters or [],
+        "page_count": len(pages),
+        "illustrated": sum(1 for p in pages if p.image_status != "pending"),
+        "cover_url": next((p.image_url for p in pages if p.image_url), None),
+        "created_at": book.created_at.isoformat(),
+    }
+    if with_pages:
+        out["pages"] = [page_out(p) for p in pages]
+    return out
+
+
+def _own_book(db: Session, user: User, book_id: str) -> Book:
+    book = db.get(Book, book_id)
+    if not book or book.user_id != user.id:
+        raise HTTPException(404, "Book not found")
+    return book
+
+
+@router.post("")
+async def upload_book(
+    background: BackgroundTasks,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not user.is_pro:
+        owned = db.query(Book).filter(Book.user_id == user.id).count()
+        if owned >= settings.free_book_limit:
+            raise HTTPException(402, "Free plan limit reached. Upgrade to create more books.")
+
+    if Path(file.filename or "").suffix.lower() not in SUPPORTED:
+        raise HTTPException(400, "Upload a PDF, DOCX, TXT or Markdown file")
+    data = await file.read()
+    if len(data) > settings.max_upload_mb * 1024 * 1024:
+        raise HTTPException(413, f"Files up to {settings.max_upload_mb} MB")
+
+    try:
+        doc = parse_document(file.filename or "document.txt", data)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    drafts = paginate(doc, settings.words_per_page, settings.max_pages)
+
+    book = Book(user_id=user.id, title=doc.title, chapters=[c.title for c in doc.chapters])
+    book.pages = [
+        Page(index=i, chapter_index=d.chapter_index, chapter_title=d.chapter_title, text=d.text)
+        for i, d in enumerate(drafts)
+    ]
+    db.add(book)
+    db.commit()
+    db.refresh(book)
+
+    # The book is readable right away; illustrations stream in behind it.
+    background.add_task(illustrate_book, book.id)
+    return book_out(book, with_pages=True)
+
+
+@router.get("")
+def list_books(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    books = db.query(Book).filter(Book.user_id == user.id).order_by(Book.created_at.desc()).all()
+    return [book_out(b, with_pages=False) for b in books]
+
+
+@router.get("/{book_id}")
+def get_book(book_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return book_out(_own_book(db, user, book_id), with_pages=True)
+
+
+@router.delete("/{book_id}")
+def delete_book(book_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.delete(_own_book(db, user, book_id))
+    db.commit()
+    return {"ok": True}
+
+
+def _own_page(db: Session, book: Book, index: int) -> Page:
+    page = db.query(Page).filter(Page.book_id == book.id, Page.index == index).one_or_none()
+    if not page:
+        raise HTTPException(404, "Page not found")
+    return page
+
+
+@router.post("/{book_id}/pages/{index}/regenerate")
+def regenerate(
+    book_id: str,
+    index: int,
+    background: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    page = _own_page(db, _own_book(db, user, book_id), index)
+    background.add_task(regenerate_page, page.id)
+    return {"ok": True}
+
+
+@router.get("/{book_id}/pages/{index}/audio")
+async def page_audio(
+    book_id: str, index: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    page = _own_page(db, _own_book(db, user, book_id), index)
+    if not user.is_pro and index >= settings.free_audio_pages:
+        raise HTTPException(402, f"The free plan narrates the first {settings.free_audio_pages} pages")
+
+    voice_id = user.voice_id or settings.default_voice_id
+    voice_settings = user.voice_settings or {}
+    # Read the chapter title aloud on the first page of each chapter.
+    text = page.text
+    if index == 0 or page.chapter_index != _prev_chapter(db, page):
+        text = f"{page.chapter_title}.\n\n{page.text}"
+
+    key = hashlib.sha256(
+        json.dumps([voice_id, settings.elevenlabs_tts_model, voice_settings, text], sort_keys=True).encode()
+    ).hexdigest()
+    path = AUDIO_DIR / f"{key}.mp3"
+    if not path.exists():
+        try:
+            audio = await el.text_to_speech(text, voice_id, voice_settings)
+        except el.ElevenLabsError as exc:
+            raise HTTPException(exc.status if exc.status < 500 else 502, exc.detail)
+        AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(audio)
+    return FileResponse(path, media_type="audio/mpeg")
+
+
+def _prev_chapter(db: Session, page: Page) -> int | None:
+    prev = db.query(Page.chapter_index).filter(
+        Page.book_id == page.book_id, Page.index == page.index - 1
+    ).scalar()
+    return prev

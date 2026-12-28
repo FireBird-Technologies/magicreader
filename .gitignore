@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+# Env files in every folder (.env, .env.local, .env.production, ...), but keep the examples
+**/.env
+**/.env.*
+!**/.env.example
+*.db
+backend/media/
