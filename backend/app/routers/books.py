@@ -1,9 +1,10 @@
 import hashlib
 import json
+import secrets
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, has_paid_plan, require_pro
@@ -11,8 +12,10 @@ from ..config import settings
 from ..db import get_db
 from ..models import Book, Page, User
 from ..services import elevenlabs as el
+from ..services import exports
 from ..services.illustrator import animate_page, illustrate_book, regenerate_page
 from ..services.parser import SUPPORTED, paginate, parse_document
+from ..narrators import DEFAULT_VOICE_ID
 
 router = APIRouter(prefix="/api/books", tags=["books"])
 
@@ -41,6 +44,9 @@ def book_out(book: Book, with_pages: bool) -> dict:
         "status": book.status,
         "palette": book.palette or [],
         "art_style": book.art_style,
+        "theme": book.theme,
+        "music_url": book.music_url,
+        "music_status": book.music_status,
         "chapters": book.chapters or [],
         "page_count": len(pages),
         "illustrated": sum(1 for p in pages if p.image_status != "pending"),
@@ -50,6 +56,18 @@ def book_out(book: Book, with_pages: bool) -> dict:
     if with_pages:
         out["pages"] = [page_out(p) for p in pages]
     return out
+
+
+def owner_book_out(book: Book) -> dict:
+    return {
+        **book_out(book, with_pages=True),
+        "share_token": book.share_token,
+        "export_video": {
+            "status": book.export_video_status,
+            "url": book.export_video_url,
+            "progress": book.export_video_progress,
+        },
+    }
 
 
 def _own_book(db: Session, user: User, book_id: str) -> Book:
@@ -105,7 +123,7 @@ def list_books(user: User = Depends(get_current_user), db: Session = Depends(get
 
 @router.get("/{book_id}")
 def get_book(book_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return book_out(_own_book(db, user, book_id), with_pages=True)
+    return owner_book_out(_own_book(db, user, book_id))
 
 
 @router.delete("/{book_id}")
@@ -156,19 +174,15 @@ def animate(
     return {"ok": True}
 
 
-@router.get("/{book_id}/pages/{index}/audio")
-async def page_audio(
-    book_id: str, index: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
-):
-    page = _own_page(db, _own_book(db, user, book_id), index)
-    if not has_paid_plan(user) and index >= settings.free_audio_pages:
-        raise HTTPException(402, f"The free plan narrates the first {settings.free_audio_pages} pages")
-
-    voice_id = user.voice_id or settings.default_voice_id
-    voice_settings = user.voice_settings or {}
+async def narration(db: Session, owner: User, page: Page, generate: bool = True) -> Path:
+    """The page's narration in the owner's voice, cached by voice, settings and text,
+    with word timings beside the mp3 as <key>.json. With generate=False only an
+    existing narration is returned (shared links never spend the owner's credits)."""
+    voice_id = owner.voice_id or DEFAULT_VOICE_ID
+    voice_settings = owner.voice_settings or {}
     # Read the chapter title aloud on the first page of each chapter.
     text = page.text
-    if index == 0 or page.chapter_index != _prev_chapter(db, page):
+    if page.index == 0 or page.chapter_index != _prev_chapter(db, page):
         text = f"{page.chapter_title}.\n\n{page.text}"
 
     key = hashlib.sha256(
@@ -176,13 +190,93 @@ async def page_audio(
     ).hexdigest()
     path = AUDIO_DIR / f"{key}.mp3"
     if not path.exists():
+        if not generate:
+            raise HTTPException(404, "This page has not been narrated yet")
         try:
-            audio = await el.text_to_speech(text, voice_id, voice_settings)
+            audio, alignment = await el.text_to_speech_timed(text, voice_id, voice_settings)
         except el.ElevenLabsError as exc:
             raise HTTPException(exc.status if exc.status < 500 else 502, exc.detail)
         AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        path.with_suffix(".json").write_text(json.dumps({"words": el.word_timings(text, alignment, page.text)}))
         path.write_bytes(audio)
-    return FileResponse(path, media_type="audio/mpeg")
+    return path
+
+
+def timing_for(path: Path) -> dict:
+    timing = path.with_suffix(".json")
+    return json.loads(timing.read_text()) if timing.exists() else {"words": None}
+
+
+def _owned_page_for_audio(db: Session, user: User, book_id: str, index: int) -> Page:
+    page = _own_page(db, _own_book(db, user, book_id), index)
+    if not has_paid_plan(user) and index >= settings.free_audio_pages:
+        raise HTTPException(402, f"The free plan narrates the first {settings.free_audio_pages} pages")
+    return page
+
+
+@router.get("/{book_id}/pages/{index}/audio")
+async def page_audio(
+    book_id: str, index: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    page = _owned_page_for_audio(db, user, book_id, index)
+    return FileResponse(await narration(db, user, page), media_type="audio/mpeg")
+
+
+@router.get("/{book_id}/pages/{index}/audio/timing")
+async def page_audio_timing(
+    book_id: str, index: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """When each word of the page is spoken, for the ink effect. words is null if unknown."""
+    page = _owned_page_for_audio(db, user, book_id, index)
+    return timing_for(await narration(db, user, page))
+
+
+@router.get("/{book_id}/export/{fmt}")
+async def export_file(book_id: str, fmt: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Download the book as an EPUB or PDF, built from its pages and illustrations."""
+    book = _own_book(db, user, book_id)
+    if fmt == "epub":
+        data, mime = await exports.build_epub(book), "application/epub+zip"
+    elif fmt == "pdf":
+        data, mime = await exports.build_pdf(book), "application/pdf"
+    else:
+        raise HTTPException(404, "Export as epub or pdf; videos are made with POST /export/video")
+    name = f"{exports.slug(book.title)}.{fmt}"
+    return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/{book_id}/export/video")
+def export_video(
+    book_id: str, background: BackgroundTasks, user: User = Depends(require_pro), db: Session = Depends(get_db)
+):
+    """Start making a narrated MP4 of the whole book (every page gets narrated)."""
+    if not settings.elevenlabs_api_key:
+        raise HTTPException(503, "ElevenLabs is not configured on the server")
+    book = _own_book(db, user, book_id)
+    if book.export_video_status != "pending":
+        book.export_video_status, book.export_video_progress = "pending", 0
+        db.commit()
+        background.add_task(exports.export_video, book.id)
+    return {"status": "pending"}
+
+
+@router.post("/{book_id}/share")
+def share_book(book_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Turn on the book's public read-only link (idempotent)."""
+    book = _own_book(db, user, book_id)
+    if not book.share_token:
+        book.share_token = secrets.token_urlsafe(16)
+        db.commit()
+    return {"share_token": book.share_token}
+
+
+@router.delete("/{book_id}/share")
+def unshare_book(book_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Turn the link off; the old URL stops working."""
+    book = _own_book(db, user, book_id)
+    book.share_token = None
+    db.commit()
+    return {"share_token": None}
 
 
 def _prev_chapter(db: Session, page: Page) -> int | None:

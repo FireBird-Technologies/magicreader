@@ -17,6 +17,7 @@ import asyncio
 import base64
 import logging
 import mimetypes
+import random
 import uuid
 from pathlib import Path
 
@@ -24,8 +25,10 @@ import httpx
 
 from ..config import settings
 from ..db import SessionLocal
-from ..models import Book, Page
+from ..auth import has_paid_plan
+from ..models import Book, Page, User
 from . import elevenlabs as el
+from . import storage
 from . import llm
 
 log = logging.getLogger(__name__)
@@ -33,8 +36,11 @@ log = logging.getLogger(__name__)
 BATCH = 8
 LLM_CONCURRENCY = 6
 IMAGE_CONCURRENCY = 6
+VIDEO_GATE = asyncio.Semaphore(2)  # video jobs are long; keep a couple in flight
+_video_tasks: set[asyncio.Task] = set()  # strong refs so running jobs are not collected
 
 IMAGE_DIR = Path(settings.media_dir) / "images"
+MUSIC_DIR = Path(settings.media_dir) / "music"
 VIDEO_DIR = Path(settings.media_dir) / "videos"
 
 
@@ -87,6 +93,25 @@ def _save_page(page_id: int, **fields) -> None:
             db.commit()
 
 
+def _save_book(book_id: str, **fields) -> None:
+    with SessionLocal() as db:
+        book = db.get(Book, book_id)
+        if book:
+            for k, v in fields.items():
+                setattr(book, k, v)
+            db.commit()
+
+
+async def compose_book_music(book_id: str, prompt: str) -> None:
+    """An instrumental theme for the book, looped under the narration in the reader."""
+    try:
+        data = await el.compose_music(prompt, settings.music_length_secs * 1000)
+        _save_book(book_id, music_url=_store(MUSIC_DIR, data, "audio/mpeg"), music_status="ready")
+    except Exception:
+        log.exception("music failed for book %s", book_id)
+        _save_book(book_id, music_status="failed")
+
+
 async def illustrate_book(book_id: str) -> None:
     with SessionLocal() as db:
         book = db.get(Book, book_id)
@@ -95,6 +120,9 @@ async def illustrate_book(book_id: str) -> None:
         title = book.title
         chapter_titles = list(book.chapters or [])
         pages = [(p.id, p.chapter_index, p.chapter_title, p.text) for p in book.pages]
+        owner = db.get(User, book.user_id)
+        # Some pages become moving paintings at random (paid plan, ElevenLabs configured).
+        video_share = settings.video_page_share if owner and has_paid_plan(owner) and settings.elevenlabs_api_key else 0.0
 
     try:
         opening = "\n\n".join(text for _, _, _, text in pages[:6])
@@ -104,11 +132,19 @@ async def illustrate_book(book_id: str) -> None:
             book.art_style = style["art_style"]
             book.recurring_elements = style["recurring_elements"]
             book.palette = style["palette"]
+            book.theme = style.get("theme", "")
+            book.music_prompt = style.get("music_prompt", "")
             db.commit()
     except Exception:
         log.exception("style design failed for %s", book_id)
-        style = {"art_style": "warm storybook illustration", "recurring_elements": "none",
-                 "palette": llm.FALLBACK_PALETTE}
+        style = llm.guess_style(title, chapter_titles, "")
+
+    # The book's music theme is composed alongside the illustrations.
+    if settings.book_music and settings.elevenlabs_api_key and style.get("music_prompt"):
+        _save_book(book_id, music_status="pending")
+        task = asyncio.create_task(compose_book_music(book_id, style["music_prompt"]))
+        _video_tasks.add(task)
+        task.add_done_callback(_video_tasks.discard)
 
     batches: list[list[tuple[int, int, str, str]]] = []
     for page in pages:
@@ -132,6 +168,11 @@ async def illustrate_book(book_id: str) -> None:
                     url, generation_id = await _generate_image(client, prompt, style["art_style"])
                     _save_page(page_id, image_url=url, image_status="ready",
                                image_generation_id=generation_id)
+                    if random.random() < video_share:
+                        _save_page(page_id, video_status="pending")
+                        task = asyncio.create_task(animate_page(page_id))
+                        _video_tasks.add(task)
+                        task.add_done_callback(_video_tasks.discard)
                 except Exception:
                     log.exception("image failed for page %s", page_id)
                     _save_page(page_id, image_status="failed")
@@ -205,10 +246,10 @@ async def animate_page(page_id: int) -> None:
 
     motion = (f"Gentle, slow cinematic motion bringing this illustration to life: {prompt}. "
               f"Keep the {art_style} look. Subtle camera drift, no cuts, no text.")
-    async with httpx.AsyncClient() as client:
+    async with VIDEO_GATE, httpx.AsyncClient() as client:
         try:
             data = await el.generate_video(client, motion, start_frame)
-            _save_page(page_id, video_url=_store(VIDEO_DIR, data, "video/mp4"), video_status="ready")
+            _save_page(page_id, video_url=await storage.save_video(data), video_status="ready")
         except Exception:
             log.exception("video failed for page %s", page_id)
             _save_page(page_id, video_status="failed")

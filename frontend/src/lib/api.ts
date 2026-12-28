@@ -57,6 +57,7 @@ export type User = {
   picture: string;
   is_pro: boolean;
   testing: boolean;
+  survey_done: boolean;
   voice: { voice_id: string; name: string; model: string };
   limits: { free_book_limit: number; free_audio_pages: number };
 };
@@ -84,9 +85,16 @@ export type BookSummary = {
   illustrated: number;
   cover_url: string | null;
   created_at: string;
+  theme?: string;
+  music_url?: string | null;
+  music_status?: "none" | "pending" | "ready" | "failed";
 };
 
-export type Book = BookSummary & { pages: BookPage[] };
+export type Book = BookSummary & {
+  pages: BookPage[];
+  share_token?: string | null;
+  export_video?: { status: "none" | "pending" | "ready" | "failed"; url: string | null; progress: number };
+};
 
 export type VoiceSettings = {
   stability: number;
@@ -97,12 +105,24 @@ export type VoiceSettings = {
 };
 
 export type PremadeVoice = { voice_id: string; name: string; preview_url: string | null; description: string };
+export type HouseVoice = {
+  slug?: string;
+  voice_id: string;
+  name: string;
+  tagline: string;
+  preview_url: string;
+  portrait?: string;
+  persona?: string;
+  traits?: string[];
+  best_for?: string[];
+};
 export type MyVoice = { voice_id: string; name: string; kind: "cloned" | "designed" };
 export type VoiceLibrary = {
   selected_voice_id: string;
   tts_model: string;
   full_settings: boolean;
   settings: VoiceSettings;
+  house: HouseVoice[];
   premade: PremadeVoice[];
   mine: MyVoice[];
 };

@@ -1,4 +1,4 @@
-# Bookreader: illustrated, narrated books
+# Magicreader: illustrated, narrated books
 
 Upload a document (PDF, DOCX, TXT, Markdown) and read it as an illustrated book with an
 ElevenLabs narrator, styled after Van Gogh: a live brushstroke sky, Starry Night by dark and Wheatfield by day.

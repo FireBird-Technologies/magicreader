@@ -51,7 +51,7 @@ export default function Library() {
       const form = new FormData();
       form.append("file", file);
       const book = await api.post<Book>("/books", form);
-      navigate(`/book/${book.id}`);
+      navigate(`/book/${book.id}/preparing`);
     } catch (e) {
       const err = e as ApiError;
       setError({ message: err.message, upgrade: err.status === 402 });

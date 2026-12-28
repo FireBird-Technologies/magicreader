@@ -1,0 +1,122 @@
+import { Check, Pause, Play } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { HouseVoice } from "../lib/api";
+import { api } from "../lib/api";
+
+let castRequest: Promise<HouseVoice[]> | null = null;
+
+/** The house narrators (public, fetched once per page load). */
+export function useCast() {
+  const [cast, setCast] = useState<HouseVoice[]>([]);
+  useEffect(() => {
+    castRequest ??= api.get<HouseVoice[]>("/voices/narrators").catch(() => {
+      castRequest = null;
+      return [];
+    });
+    castRequest.then(setCast);
+  }, []);
+  return cast;
+}
+
+let current: HTMLAudioElement | null = null;
+
+/** Plays one narrator's sample at a time across the whole page. */
+function usePreview(url: string) {
+  const [playing, setPlaying] = useState(false);
+  const el = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => el.current?.pause(), []);
+  const toggle = () => {
+    if (!el.current) {
+      el.current = new Audio(url);
+      el.current.addEventListener("ended", () => setPlaying(false));
+      el.current.addEventListener("pause", () => setPlaying(false));
+      el.current.addEventListener("play", () => setPlaying(true));
+    }
+    if (playing) return el.current.pause();
+    if (current && current !== el.current) current.pause();
+    current = el.current;
+    el.current.currentTime = 0;
+    el.current.play().catch(() => {});
+  };
+  return { playing, toggle };
+}
+
+/**
+ * A voice actor: painted portrait, persona, the books they suit and a sample.
+ * With onSelect it becomes a choice (selected shows a gold ring).
+ */
+export function NarratorCard({
+  voice,
+  selected,
+  onSelect,
+  compact,
+}: {
+  voice: HouseVoice;
+  selected?: boolean;
+  onSelect?: () => void;
+  compact?: boolean;
+}) {
+  const { playing, toggle } = usePreview(voice.preview_url);
+  const Tag = onSelect ? "button" : "div";
+  return (
+    <Tag
+      onClick={onSelect}
+      className={`group relative flex h-full flex-col overflow-hidden rounded-minimal border text-left transition duration-500 ease-out ${
+        selected
+          ? "border-sun shadow-lift ring-2 ring-sun/60 -translate-y-1"
+          : "border-line/15 shadow-depth hover:-translate-y-1 hover:border-sun/50 hover:shadow-lift"
+      } bg-panel/70 backdrop-blur-[12.5px]`}
+    >
+      <div className={`relative overflow-hidden ${compact ? "aspect-[4/3]" : "aspect-[4/5]"}`}>
+        {voice.portrait && (
+          <img
+            src={voice.portrait}
+            alt={`${voice.name}, ${voice.tagline}`}
+            loading="lazy"
+            className="absolute inset-0 h-full w-full object-cover saturate-[.85] transition duration-700 ease-out group-hover:scale-[1.04] group-hover:saturate-[1.1]"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#050b1f] via-[#050b1f]/20 to-transparent" />
+        <span
+          role="button"
+          tabIndex={0}
+          onClick={(e) => {
+            e.stopPropagation();
+            toggle();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              toggle();
+            }
+          }}
+          aria-label={`${playing ? "Stop" : "Hear"} ${voice.name}`}
+          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-[#fbf3dc] ring-1 ring-white/20 backdrop-blur transition hover:bg-sun hover:text-night"
+        >
+          {playing ? <Pause size={14} /> : <Play size={14} className="translate-x-px" />}
+        </span>
+        {playing && <span className="absolute right-2 top-2 h-11 w-11 animate-swirl rounded-full border-2 border-dashed border-sun/70 [animation-duration:6s]" />}
+        {selected && (
+          <span className="absolute left-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-sun text-night shadow-lift">
+            <Check size={14} />
+          </span>
+        )}
+        <div className="absolute inset-x-0 bottom-0 p-4 text-[#fbf3dc]">
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-sun">{voice.tagline}</p>
+          <p className="mt-1 text-xl font-semibold tracking-tight">{voice.name}</p>
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        {!compact && <p className="text-sm leading-relaxed text-muted">{voice.persona}</p>}
+        <div className="mt-auto flex flex-wrap gap-1.5">
+          {(compact ? voice.traits : voice.best_for)?.map((t) => (
+            <span key={t} className="rounded-full border border-line/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+              {t}
+            </span>
+          ))}
+        </div>
+      </div>
+    </Tag>
+  );
+}

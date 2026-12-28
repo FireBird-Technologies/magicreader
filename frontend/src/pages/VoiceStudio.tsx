@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { UpgradeButton } from "../components/Shell";
 import { api, type MyVoice, type VoiceLibrary, type VoiceSettings } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { NarratorCard } from "../components/NarratorCard";
 
 type Tab = "library" | "clone" | "design";
 
@@ -197,6 +198,16 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
             <div className="grid gap-2 sm:grid-cols-2">
               {lib.mine.map((v) => (
                 <VoiceRow key={v.voice_id} id={v.voice_id} name={v.name} meta={v.kind} onDelete={() => remove(v)} />
+              ))}
+            </div>
+          </section>
+        )}
+        {lib.house.length > 0 && (
+          <section>
+            <h2 className="label">The cast</h2>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {lib.house.map((v) => (
+                <NarratorCard key={v.voice_id} voice={v} compact selected={selected === v.voice_id} onSelect={() => setSelected(v.voice_id)} />
               ))}
             </div>
           </section>

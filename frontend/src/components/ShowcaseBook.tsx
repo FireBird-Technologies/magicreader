@@ -1,13 +1,22 @@
 import { ChevronLeft, ChevronRight, Pause, Play, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { SHOWCASE_BOOK } from "../showcase";
+import { paceFor } from "../lib/pace";
+import { MusicControl, useBookMusic } from "./BookMusic";
+import { useCast } from "./NarratorCard";
+import { InkText, useLiveWord } from "./InkText";
+import { PageLayout, freeSide, type Layout } from "./PageLayout";
+import { PageTurner } from "./PageTurner";
 import { VoiceSwirlIcon } from "./VGIcons";
 
+// The sample shows every way words and art can share a page.
+const LAYOUTS: Layout[] = ["spread", "bleed-right", "veil", "bleed-left"];
+
 const NARRATOR = {
-  name: "George",
-  description: "Warm, captivating storyteller",
-  accent: "British",
-  model: "Eleven v4",
+  name: "Aldous",
+  description: "The ancient headmaster",
+  accent: "Deep, warm, unhurried",
+  model: "Magicreader original voice",
 };
 
 /** Painted equaliser bars that dance while the narrator speaks. */
@@ -74,6 +83,7 @@ export function ShowcaseBook() {
     const el = audio.current;
     if (!el) return;
     el.src = pages[index].audio;
+    el.defaultPlaybackRate = el.playbackRate = paceFor(pages[index].text).rate;
     setProgress(0);
     if (playing) el.play().catch(() => setPlaying(false));
     // preload the next illustration so the turn is instant
@@ -87,13 +97,74 @@ export function ShowcaseBook() {
       el.pause();
       setPlaying(false);
     } else {
-      if (!el.src.endsWith(page.audio)) el.src = page.audio;
+      if (!el.src.endsWith(page.audio)) {
+        el.src = page.audio;
+        el.defaultPlaybackRate = el.playbackRate = paceFor(page.text).rate;
+      }
       el.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
     }
   };
 
   const go = (i: number) => setIndex(Math.max(0, Math.min(pages.length - 1, i)));
-  const chapterStart = index === 0 || pages[index - 1].chapter !== page.chapter;
+  const inking = playing && !!page.words;
+  const liveWord = useLiveWord(audio.current, page.words, inking);
+  const music = useBookMusic(SHOWCASE_BOOK.music, playing);
+  const portrait = useCast().find((n) => n.slug === SHOWCASE_BOOK.narrator)?.portrait;
+
+  const renderSpread = (i: number, ghost: boolean) => {
+    const p = pages[i];
+    const lay = LAYOUTS[i % LAYOUTS.length];
+    const cs = i === 0 || pages[i - 1].chapter !== p.chapter;
+    return (
+            <PageLayout
+              layout={lay}
+              className="md:h-[560px]"
+              art={
+                <>
+                  <img src={p.image} alt={p.prompt} className="absolute inset-0 h-full w-full object-cover" />
+                  <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgb(244_196_48/0.35),inset_0_0_80px_rgb(0_0_0/0.4)]" />
+                  {/* what the model painted from this page */}
+                  <div
+                    className={`absolute top-3 z-40 w-[min(300px,80%)] translate-y-1 rounded-tight border border-white/15 bg-black/55 p-3 opacity-0 backdrop-blur-[6px] transition duration-500 ease-out group-hover:translate-y-0 group-hover:opacity-100 ${
+                      freeSide(lay) === "right" ? "right-3" : "left-3"
+                    }`}
+                  >
+                    <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sun">
+                      <Sparkles size={11} /> Painted from this page
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-[#fbf3dc]/90">{p.prompt}</p>
+                  </div>
+                </>
+              }
+              footer={
+                <>
+                  {/* narration progress along the foot of the page */}
+                  <div className="relative h-0.5 bg-paper-ink/10">
+                    <div className="h-full bg-sun transition-[width] duration-200" style={{ width: `${ghost ? 0 : progress * 100}%` }} />
+                  </div>
+                  <footer className="flex items-center justify-between px-8 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 sm:px-10">
+                    <span>Sample book</span>
+                    <span>
+                      {i + 1} / {pages.length}
+                    </span>
+                  </footer>
+                </>
+              }
+            >
+              <div className="relative flex-1 px-8 py-9 sm:px-10">
+                <p className="eyebrow !text-cobalt dark:!text-sun">{SHOWCASE_BOOK.title}</p>
+                {cs && <h3 className="mt-3 text-2xl font-semibold tracking-[-0.02em]">{p.chapter}</h3>}
+                <InkText
+                  text={p.text}
+                  live={ghost ? -1 : liveWord}
+                  active={!ghost && inking}
+                  dropCap={cs}
+                  className="mt-5 text-[16.5px] leading-[1.8] text-paper-ink/90"
+                />
+              </div>
+            </PageLayout>
+    );
+  };
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -103,49 +174,7 @@ export function ShowcaseBook() {
           className="relative overflow-hidden rounded-minimal"
           style={{ boxShadow: "var(--shadow-float), 0 0 0 6px rgb(var(--canvas-2)), 0 0 0 7px rgb(var(--line)/.15)" }}
         >
-          <div key={index} className="grid origin-left animate-page-in md:h-[540px] md:grid-cols-2">
-            {/* illustration */}
-            <div className="group relative aspect-[4/3] md:aspect-auto">
-              <img src={page.image} alt={page.prompt} className="absolute inset-0 h-full w-full object-cover" />
-              <div className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgb(244_196_48/0.35),inset_0_0_80px_rgb(0_0_0/0.4)]" />
-              <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-16 bg-gradient-to-l from-black/45 to-transparent md:block" />
-              {/* what the model painted from this page */}
-              <div className="absolute inset-x-3 bottom-3 translate-y-1 rounded-tight border border-white/15 bg-black/45 p-3 opacity-0 backdrop-blur-[6px] transition duration-500 ease-out group-hover:translate-y-0 group-hover:opacity-100">
-                <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-sun">
-                  <Sparkles size={11} /> Painted from this page
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[#fbf3dc]/90">{page.prompt}</p>
-              </div>
-            </div>
-
-            {/* text */}
-            <article className="relative flex flex-col bg-paper text-paper-ink">
-              <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-10 bg-gradient-to-r from-black/25 to-transparent md:block" />
-              <div className="relative flex-1 px-8 py-9 sm:px-12">
-                <p className="eyebrow !text-cobalt dark:!text-sun">{SHOWCASE_BOOK.title}</p>
-                {chapterStart && <h3 className="mt-3 text-2xl font-semibold tracking-[-0.02em]">{page.chapter}</h3>}
-                <p
-                  className={`mt-5 text-[16.5px] leading-[1.8] text-paper-ink/90 ${
-                    chapterStart
-                      ? "first-letter:float-left first-letter:mr-2.5 first-letter:mt-1 first-letter:text-5xl first-letter:font-semibold first-letter:leading-[0.8] first-letter:text-cobalt dark:first-letter:text-sun"
-                      : ""
-                  }`}
-                >
-                  {page.text}
-                </p>
-              </div>
-              {/* narration progress along the foot of the page */}
-              <div className="relative h-0.5 bg-paper-ink/10">
-                <div className="h-full bg-sun transition-[width] duration-200" style={{ width: `${progress * 100}%` }} />
-              </div>
-              <footer className="flex items-center justify-between px-8 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 sm:px-12">
-                <span>Sample book</span>
-                <span>
-                  {index + 1} / {pages.length}
-                </span>
-              </footer>
-            </article>
-          </div>
+          <PageTurner index={index} render={renderSpread} />
         </div>
       </div>
 
@@ -156,9 +185,13 @@ export function ShowcaseBook() {
             <span
               className={`absolute -inset-1.5 rounded-full border-2 border-dashed border-sun/50 ${playing ? "animate-swirl [animation-duration:8s]" : ""}`}
             />
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#2552a6,#0a1a48)] ring-1 ring-sky/40">
-              <VoiceSwirlIcon size={28} />
-            </span>
+            {portrait ? (
+              <img src={portrait} alt="Aldous" className="h-12 w-12 rounded-full object-cover ring-1 ring-sky/40" />
+            ) : (
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#2552a6,#0a1a48)] ring-1 ring-sky/40">
+                <VoiceSwirlIcon size={28} />
+              </span>
+            )}
           </span>
           <div className="min-w-0 flex-1">
             <p className="eyebrow">Narrated by</p>
@@ -171,11 +204,12 @@ export function ShowcaseBook() {
             </p>
           </div>
           <p className="hidden max-w-[220px] text-xs leading-relaxed text-muted lg:block">
-            Swap in any library voice, design one from a sentence, or clone your own.
+            One of four house narrators. Or design a voice from a sentence, or clone your own.
           </p>
         </div>
 
         <div className="card flex items-center gap-2 p-3">
+          <MusicControl music={music} />
           <button className="btn-outline !px-2.5" onClick={() => go(index - 1)} disabled={index === 0} aria-label="Previous page">
             <ChevronLeft size={16} />
           </button>

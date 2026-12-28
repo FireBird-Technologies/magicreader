@@ -14,6 +14,7 @@
   --panel: 250 245 232;
   --line: 20 33 74;
   --sun: 244 196 48;        /* chrome yellow */
+  --ink-live: 22 52 130;    /* the word being spoken, in light mode */
   --ochre: 27 58 128;    /* deep blue accent (was ochre) */
   --cobalt: 31 78 156;
   --sky: 111 168 220;
@@ -49,6 +50,7 @@
   --sun: 244 196 48;
   --ochre: 120 165 225;
   --cobalt: 44 92 172;
+  --ink-live: 248 214 89;
   --sky: 120 170 225;
   --cypress: 14 26 22;
   --ember: 236 110 80;
@@ -173,6 +175,77 @@
   }
 }
 
+/* Page turns (PageTurner): the leaf swings over the spine, lifting slightly in the middle */
+@keyframes turn-forward {
+  0% { transform: rotateY(0deg); }
+  50% { transform: rotateY(-90deg) translateZ(18px); }
+  100% { transform: rotateY(-180deg); }
+}
+@keyframes turn-back {
+  0% { transform: rotateY(0deg); }
+  50% { transform: rotateY(90deg) translateZ(18px); }
+  100% { transform: rotateY(180deg); }
+}
+/* shading on the leaf: darkest as it stands on edge */
+@keyframes turn-shade { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes turn-shade-back { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes turn-shadow { 0% { opacity: 0; } 70% { opacity: 0.3; } 100% { opacity: 0; } }
+
+/* Preparing screen: a completed step pops in and throws a little burst of stars */
+.step-pop {
+  animation: step-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes step-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.burst-star {
+  animation: burst 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes burst {
+  0% { transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) rotate(var(--a)) translateY(-26px) scale(0.2); opacity: 0; }
+}
+.step-cheer {
+  animation: cheer 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes cheer {
+  0% { transform: translateY(6px); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+
+/* The enchanted diary: while the narrator reads, unspoken words wait faintly like ink
+   not yet written, the spoken word blooms out of the page with a glow, then soaks in. */
+.ink {
+  transition: opacity 0.7s ease, filter 0.7s ease, color 1.2s ease, text-shadow 1.6s ease;
+}
+.ink-on .ink {
+  opacity: 0.2;
+  filter: blur(0.7px);
+}
+.ink-on .ink.read {
+  opacity: 1;
+  filter: none;
+}
+.ink-on .ink.live {
+  opacity: 1;
+  filter: none;
+  color: rgb(var(--ink-live));
+  text-shadow: 0 0 14px rgb(var(--sun) / 0.75), 0 0 2px rgb(var(--sun) / 0.5);
+  animation: ink-bloom 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes ink-bloom {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    text-shadow: 0 0 28px rgb(var(--sun));
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
 /* Every UI icon reads as if painted: thicker round strokes with brushed edges */
 svg.lucide {
   filter: url(#brush-icon);
@@ -195,7 +268,11 @@ input[type="range"]::-moz-range-thumb {
   .rise,
   .animate-page-in,
   .animate-twinkle,
-  .animate-swirl {
+  .animate-swirl,
+  .ink,
+  .step-pop,
+  .burst-star,
+  .step-cheer {
     animation: none !important;
   }
 }

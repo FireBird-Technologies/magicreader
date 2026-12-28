@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, has_paid_plan, issue_token
 from ..config import settings
+from ..narrators import DEFAULT_VOICE_ID, house_name
 from ..db import get_db
 from ..models import User
 
@@ -24,10 +25,10 @@ def user_out(user: User) -> dict:
         "picture": user.picture,
         "is_pro": has_paid_plan(user),
         "testing": settings.testing,
+        "survey_done": user.survey is not None,
         "voice": {
-            "voice_id": user.voice_id or settings.default_voice_id,
-            # The default narrator is ElevenLabs' premade "George"
-            "name": user.voice_name or ("George" if not user.voice_id else "Your narrator"),
+            "voice_id": user.voice_id or DEFAULT_VOICE_ID,
+            "name": user.voice_name or house_name(user.voice_id or DEFAULT_VOICE_ID) or "Your narrator",
             "model": settings.elevenlabs_tts_model,
         },
         "limits": {
@@ -65,3 +66,17 @@ def google_login(body: GoogleLogin, db: Session = Depends(get_db)):
 @router.get("/me")
 def me(user: User = Depends(get_current_user)):
     return user_out(user)
+
+
+class SurveyIn(BaseModel):
+    found_us: str | None = Field(None, max_length=200)
+    creating: str | None = Field(None, max_length=200)
+    audience: str | None = Field(None, max_length=200)
+
+
+@router.post("/me/survey")
+def save_survey(body: SurveyIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """First-book survey. Answers arrive one at a time; each call merges into the last."""
+    user.survey = {**(user.survey or {}), **body.model_dump(exclude_none=True)}
+    db.commit()
+    return {"ok": True}

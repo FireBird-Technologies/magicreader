@@ -1,8 +1,13 @@
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { Shell } from "./components/Shell";
+import { Link } from "react-router-dom";
+import { Logo, Shell } from "./components/Shell";
+import { StarryScene } from "./components/StarryScene";
+import { ThemeSwitch } from "./components/ThemeSwitch";
 import { useAuth } from "./lib/auth";
+import Explore, { FeaturedReader } from "./pages/Explore";
 import Library from "./pages/Library";
+import Preparing from "./pages/Preparing";
 import Login from "./pages/Login";
 import Reader from "./pages/Reader";
 import VoiceStudio from "./pages/VoiceStudio";
@@ -14,12 +19,42 @@ function Protected({ children }: { children: ReactNode }) {
   return <Shell>{children}</Shell>;
 }
 
+/** A shared book: public, no sign-in. A slim header invites readers to make their own. */
+function SharedShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative min-h-screen">
+      <StarryScene variant="ambient" />
+      <header className="glass sticky top-0 z-40 border-b border-line/10">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+          <Link to="/"><Logo /></Link>
+          <div className="flex items-center gap-3">
+            <ThemeSwitch />
+            <Link to="/" className="btn-primary !py-2 text-sm">Make your own book</Link>
+          </div>
+        </div>
+      </header>
+      <main className="relative z-10">{children}</main>
+    </div>
+  );
+}
+
+/** Public pages: the full app shell when signed in, the slim public header when not. */
+function Public({ children }: { children: ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  return user ? <Shell>{children}</Shell> : <SharedShell>{children}</SharedShell>;
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Login />} />
       <Route path="/library" element={<Protected><Library /></Protected>} />
       <Route path="/book/:id" element={<Protected><Reader /></Protected>} />
+      <Route path="/book/:id/preparing" element={<Protected><Preparing /></Protected>} />
+      <Route path="/explore" element={<Public><Explore /></Public>} />
+      <Route path="/explore/:slug" element={<Public><FeaturedReader /></Public>} />
+      <Route path="/s/:token" element={<SharedShell><Reader shared /></SharedShell>} />
       <Route path="/voice" element={<Protected><VoiceStudio /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

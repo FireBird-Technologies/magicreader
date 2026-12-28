@@ -1,4 +1,4 @@
-import { BookOpen, LogOut, Mic2, Sparkles } from "lucide-react";
+import { BookOpen, LogOut, Mic2, Sparkles, Library } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { startCheckout } from "../lib/api";
@@ -6,7 +6,7 @@ import { useAuth } from "../lib/auth";
 import { StarryScene } from "./StarryScene";
 import { ThemeSwitch } from "./ThemeSwitch";
 
-/** The mark: "Br" set over an open book. */
+/** The mark: "Mr" set over an open book. */
 export function BookMark({ size = 30 }: { size?: number }) {
   return (
     <svg width={size} height={size * 0.8} viewBox="0 0 40 32" aria-hidden>
@@ -25,7 +25,7 @@ export function BookMark({ size = 30 }: { size?: number }) {
         letterSpacing="-0.6"
         fill="#ffffff"
       >
-        Br
+        Mr
       </text>
     </svg>
   );
@@ -35,7 +35,7 @@ export function Logo() {
   return (
     <span className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink">
       <BookMark />
-      Bookreader
+      Magicreader
     </span>
   );
 }
@@ -97,7 +97,10 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavLink>
           <nav className="flex items-center gap-1">
             <NavLink to="/library" className={tab}>
-              <BookOpen size={14} /> Books
+              <BookOpen size={14} /> My books
+            </NavLink>
+            <NavLink to="/explore" className={tab}>
+              <Library size={14} /> Library
             </NavLink>
             <NavLink to="/voice" className={tab}>
               <Mic2 size={14} /> Voice

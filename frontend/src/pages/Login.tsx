@@ -1,7 +1,7 @@
 import { GoogleLogin } from "@react-oauth/google";
 import { ArrowDown } from "lucide-react";
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { Logo } from "../components/Shell";
 import { StarryScene } from "../components/StarryScene";
 import { ThemeSwitch } from "../components/ThemeSwitch";
@@ -10,7 +10,8 @@ import { ShowcaseBook } from "../components/ShowcaseBook";
 import { Tilt } from "../components/Tilt";
 import { IconTile, QuillIcon, SunflowerIcon, VoiceSwirlIcon } from "../components/VGIcons";
 import { Volume, type VolumeBook } from "../components/Volume";
-import { SHOWCASE_BOOK, SHOWCASE_COVERS } from "../showcase";
+import { NarratorCard, useCast } from "../components/NarratorCard";
+import { FEATURED } from "../featured";
 import { useAuth } from "../lib/auth";
 import { useTheme } from "../lib/theme";
 
@@ -35,13 +36,20 @@ const features = [
   },
 ];
 
-// Shelf covers are real illustrations made with the app's own pipeline.
-const shelf: VolumeBook[] = [
-  { title: SHOWCASE_BOOK.title, cover_url: SHOWCASE_BOOK.pages[0].image, chapters: Array(2).fill(""), page_count: 4 },
-  ...SHOWCASE_COVERS.map((c, i) => ({ title: c.title, cover_url: c.image, chapters: Array(6 + i * 3).fill(""), page_count: 64 + i * 40 })),
-].map((b) => ({ ...b, palette: [], illustrated: b.page_count, status: "ready" as const }));
+// The shelf is the public Library: real books made with the app's own pipeline.
+const shelf: (VolumeBook & { slug: string })[] = FEATURED.map((b) => ({
+  slug: b.slug,
+  title: b.title,
+  cover_url: b.cover,
+  chapters: [...new Set(b.pages.map((p) => p.chapter))],
+  page_count: b.pages.length,
+  palette: [],
+  illustrated: b.pages.length,
+  status: "ready" as const,
+}));
 
 export default function Login() {
+  const cast = useCast();
   const { user, loading, loginWithGoogle } = useAuth();
   const { theme } = useTheme();
   const [error, setError] = useState("");
@@ -93,7 +101,7 @@ export default function Login() {
             <span className="bg-gradient-to-r from-[#0f2a66] via-cobalt to-[#3f7cc8] bg-clip-text text-transparent dark:from-sun dark:via-[#f8e27a] dark:to-sky">Every word, spoken.</span>
           </h1>
           <p className="rise mx-auto mt-6 max-w-xl text-lg text-ink/80" style={{ ["--d" as string]: "340ms" }}>
-            Upload a document and read it as an illustrated book, narrated by a voice you choose or create.
+            Upload a document and watch it come to life as magic.
           </p>
           <div className="rise mt-10" style={{ ["--d" as string]: "460ms" }}>
             {signIn}
@@ -133,7 +141,7 @@ export default function Login() {
         <div className="rise text-center">
           <span className="eyebrow">From the shelf</span>
           <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Books that paint themselves</h2>
-          <p className="mx-auto mt-4 max-w-lg text-muted">A real sample, made by Bookreader: every page illustrated in one hand, read aloud by the narrator. Press listen.</p>
+          <p className="mx-auto mt-4 max-w-lg text-muted">A real sample, made by Magicreader: every page illustrated in one hand, read aloud by the narrator. Press listen.</p>
         </div>
 
         <div className="rise mt-14" style={{ ["--d" as string]: "120ms" }}>
@@ -143,10 +151,29 @@ export default function Login() {
         {/* the shelf */}
         <div className="mt-28 grid grid-cols-2 gap-x-8 gap-y-12 sm:grid-cols-4">
           {shelf.map((b, i) => (
-            <div key={b.title} className="rise" style={{ ["--d" as string]: `${i * 90}ms` }}>
+            <Link key={b.slug} to={`/explore/${b.slug}`} className="rise block" style={{ ["--d" as string]: `${i * 90}ms` }}>
               <Tilt max={10} className="group">
                 <Volume book={b} />
               </Tilt>
+            </Link>
+          ))}
+        </div>
+        <div className="mt-10 text-center">
+          <Link to="/explore" className="btn-outline">Browse the Library</Link>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------ the cast */}
+      <section className="relative z-10 mx-auto mt-32 max-w-6xl px-4">
+        <div className="rise text-center">
+          <span className="eyebrow">The cast</span>
+          <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Meet the narrators</h2>
+          <p className="mx-auto mt-4 max-w-lg text-muted">Four house voices, each with a story of their own. Press play to hear them, or design your own.</p>
+        </div>
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {cast.map((v, i) => (
+            <div key={v.voice_id} className="rise" style={{ ["--d" as string]: `${i * 90}ms` }}>
+              <NarratorCard voice={v} />
             </div>
           ))}
         </div>

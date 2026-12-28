@@ -53,24 +53,38 @@ def get_lm(size: Size = "medium") -> dspy.LM:
 
 
 class BookStyle(dspy.Signature):
-    """You are the art director of an illustrated edition of this document.
-    Define one visual style that suits its genre and tone, and fix the look of any
-    recurring characters or places so every illustration stays consistent.
-    For non-fiction, choose an editorial illustration style that depicts the ideas."""
+    """You are the art director and composer of an illustrated, narrated edition of this document.
+    First name its theme: genre, era, setting and mood. Then build everything from that theme:
+    a visual style that belongs to it, fixed looks for recurring characters or places so every
+    image stays consistent, and an instrumental music theme to play while it is read.
+    The images do not have to be paintings or cartoons. Choose whatever medium the document
+    calls for: photorealistic photography, a cinematic film still, documentary or editorial
+    photography, 35mm film, 3D render, watercolour, ink, oil, collage, vintage engraving,
+    infographic-style diagrams and more. A thriller may want gritty film stills, a memoir warm
+    candid photographs, a children's story gouache, a history book archival photographs or
+    engravings, a business report clean editorial photography or diagrams."""
 
     title: str = dspy.InputField()
     chapter_titles: list[str] = dspy.InputField()
     opening: str = dspy.InputField(desc="The first part of the document")
 
+    theme: str = dspy.OutputField(
+        desc="One line: genre, era, setting and mood, e.g. 'Victorian gothic mystery, foggy London, dread'"
+    )
     art_style: str = dspy.OutputField(
-        desc="One sentence: medium, rendering, lighting and mood, e.g. 'soft gouache storybook "
-        "painting, warm dusk light, visible paper grain'"
+        desc="One sentence that fits the theme: medium, rendering, lighting and mood, e.g. "
+        "'photorealistic 35mm film still, rain-soaked neon street, shallow depth of field' or "
+        "'soft gouache storybook painting, warm dusk light, visible paper grain'"
     )
     recurring_elements: str = dspy.OutputField(
         desc="Short fixed visual descriptions of recurring characters, places or motifs; "
         "'none' if there are none"
     )
     palette: list[str] = dspy.OutputField(desc="Exactly 5 hex colours like #1f2a44 that fit the style")
+    music_prompt: str = dspy.OutputField(
+        desc="Under 40 words: an instrumental background theme for reading this book, with "
+        "instruments, tempo and mood; calm enough to sit under a narrator; no vocals"
+    )
 
 
 class PageScenes(dspy.Signature):
@@ -127,22 +141,102 @@ def _run(signature: type[dspy.Signature], **inputs):
 
 
 def design_style(title: str, chapter_titles: list[str], opening: str) -> dict:
-    result = _run(
-        BookStyle,
-        title=title, chapter_titles=chapter_titles[:40], opening=opening[:6000]
-    )
+    """Theme, art direction and music for a book. Without an LLM key, or if the call
+    fails, a keyword reading of the text picks a theme instead."""
+    if not settings.llm_api_key:
+        return guess_style(title, chapter_titles, opening)
+    try:
+        result = _run(
+            BookStyle,
+            title=title, chapter_titles=chapter_titles[:40], opening=opening[:6000]
+        )
+    except Exception:
+        log.exception("style design failed, guessing the theme from keywords")
+        return guess_style(title, chapter_titles, opening)
+    fallback = guess_style(title, chapter_titles, opening)
     palette = [c for c in (result.palette or []) if isinstance(c, str) and HEX_RE.fullmatch(c.strip())]
     palette = [c.strip() for c in palette][:5]
     if len(palette) < 3:
-        palette = FALLBACK_PALETTE
+        palette = fallback["palette"]
     return {
-        "art_style": (result.art_style or "").strip(),
-        "recurring_elements": (result.recurring_elements or "").strip(),
+        "theme": (getattr(result, "theme", "") or fallback["theme"]).strip(),
+        "art_style": (result.art_style or fallback["art_style"]).strip(),
+        "recurring_elements": (result.recurring_elements or "none").strip(),
         "palette": palette,
+        "music_prompt": (getattr(result, "music_prompt", "") or fallback["music_prompt"]).strip(),
     }
 
 
+# Keyword themes, used when no LLM is configured. First match wins; order matters.
+THEMES = [
+    ("fantasy", r"\b(dragon|wizard|witch|spell|magic|kingdom|sword|elf|elves|quest|enchant)", {
+        "theme": "High fantasy adventure, mythic and wondrous",
+        "art_style": "rich fantasy oil painting, luminous magical light, painterly brushwork, epic storybook atmosphere",
+        "palette": ["#0f1e45", "#3a2a6b", "#c99a2e", "#e9dcc0", "#5b8fb9"],
+        "music_prompt": "Enchanted orchestral fantasy theme, harp, celesta and soft strings, slow and wondrous, gentle woodwinds, no vocals",
+    }),
+    ("space", r"\b(spaceship|starship|planet|galaxy|alien|robot|android|orbit|cyber|laser|quantum)", {
+        "theme": "Science fiction, vast and futuristic",
+        "art_style": "photorealistic cinematic film still, anamorphic lens, glowing rim light, atmospheric haze, high detail",
+        "palette": ["#050a1f", "#1b2f6e", "#3fd0e0", "#d7e3f4", "#ff7a59"],
+        "music_prompt": "Ambient sci-fi soundscape, warm analog synth pads, slow pulsing arpeggios, spacious and calm, no vocals",
+    }),
+    ("gothic", r"\b(ghost|haunt|grave|blood|vampire|shadow|crypt|curse|murder|corpse|fog)", {
+        "theme": "Gothic mystery, shadowed and eerie",
+        "art_style": "moody black-and-white film photograph, candlelight and deep shadow, heavy grain, misty atmosphere",
+        "palette": ["#0b0d14", "#2b2d42", "#6b2737", "#c9b79c", "#8d99ae"],
+        "music_prompt": "Dark gothic chamber music, slow cello and piano, distant music box, suspenseful and hushed, no vocals",
+    }),
+    ("sea", r"\b(ocean|sea|ship|sail|island|pirate|captain|harbor|harbour|wave|tide)", {
+        "theme": "Seafaring adventure, salt wind and open water",
+        "art_style": "sweeping maritime oil painting, dramatic sky, foaming waves, golden hour light",
+        "palette": ["#0a2342", "#2c6e8f", "#9ad1d4", "#f4e9cd", "#e0a458"],
+        "music_prompt": "Sweeping seafaring folk theme, accordion, fiddle and soft strings, rolling waltz tempo, adventurous but calm, no vocals",
+    }),
+    ("romance", r"\b(love|heart|kiss|wedding|marry|darling|romance|letter|beloved)", {
+        "theme": "Romantic drama, tender and wistful",
+        "art_style": "candid 35mm film photograph, warm golden-hour light, soft focus, gentle film grain",
+        "palette": ["#3d2c4e", "#b56576", "#eaac8b", "#f8edeb", "#6d597a"],
+        "music_prompt": "Tender romantic piano theme with soft strings, slow and wistful, warm and intimate, no vocals",
+    }),
+    ("kids", r"\b(bunny|puppy|kitten|teddy|little bear|toy|bedtime|giggle|mommy|daddy)", {
+        "theme": "Children's picture book, playful and cozy",
+        "art_style": "bright gouache picture-book illustration, soft rounded shapes, cheerful light, cozy textures",
+        "palette": ["#264653", "#2a9d8f", "#e9c46a", "#f4a261", "#fdf6e3"],
+        "music_prompt": "Playful cozy lullaby, glockenspiel, ukulele and soft pizzicato strings, light and gentle, no vocals",
+    }),
+    ("history", r"\b(king|queen|empire|war|century|battle|revolution|ancient|roman|medieval)", {
+        "theme": "Historical narrative, grand and weathered",
+        "art_style": "archival-style historical photograph or period engraving, sepia tones, fine detail, museum composition",
+        "palette": ["#2b2118", "#6f4e37", "#c19a6b", "#efe6d5", "#4a6670"],
+        "music_prompt": "Stately historical theme, lute, harpsichord and low strings, measured tempo, noble and reflective, no vocals",
+    }),
+    ("business", r"\b(market|strategy|company|customer|revenue|startup|leadership|data|product|research)", {
+        "theme": "Non-fiction ideas, clear and modern",
+        "art_style": "clean modern editorial photography, natural light, minimal composition, crisp detail",
+        "palette": ["#14213d", "#3a86ff", "#ffbe0b", "#f1f1f1", "#8338ec"],
+        "music_prompt": "Light modern lo-fi instrumental, soft electric piano, mellow beat, focused and calm, no vocals",
+    }),
+]
+DEFAULT_THEME = {
+    "theme": "Literary storytelling, warm and timeless",
+    "art_style": "evocative cinematic photograph, natural light, filmic colour grading, shallow depth of field",
+    "palette": ["#0a1a48", "#2552a6", "#6fa8dc", "#e8d5b5", "#f4c430"],
+    "music_prompt": "Gentle reflective piano and string theme, slow tempo, warm and dreamy, suited to reading, no vocals",
+}
+
+
+def guess_style(title: str, chapter_titles: list[str], opening: str) -> dict:
+    text = " ".join([title, *chapter_titles, opening[:8000]]).lower()
+    scored = [(len(re.findall(pattern, text)), style) for _, pattern, style in THEMES]
+    hits, style = max(scored, key=lambda s: s[0])
+    chosen = style if hits >= 2 else DEFAULT_THEME
+    return {**chosen, "recurring_elements": "none"}
+
+
 def write_scenes(art_style: str, recurring: str, chapter_title: str, pages: list[str]) -> list[str]:
+    if not settings.llm_api_key:
+        raise RuntimeError("no LLM configured")  # the illustrator falls back to the page text
     result = _run(
         PageScenes,
         art_style=art_style,

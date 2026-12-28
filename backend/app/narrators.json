@@ -4,27 +4,79 @@
     "slug": "headmaster",
     "name": "Aldous",
     "tagline": "The ancient headmaster",
-    "preview_url": "/narrators/headmaster.mp3"
+    "preview_url": "/narrators/headmaster.mp3",
+    "persona": "Has read aloud to generations of students and never once rushed an ending. Speaks slowly, smiles often, and always knows where the magic hides in a sentence.",
+    "traits": [
+      "Deep",
+      "Warm",
+      "Unhurried"
+    ],
+    "best_for": [
+      "Fantasy",
+      "Fairy tales",
+      "Bedtime stories"
+    ],
+    "portrait_prompt": "Head-and-shoulders portrait of a very old, kindly wizard with a long white beard, warm twinkling eyes and a pointed indigo hat embroidered with small stars, holding a glowing open book, swirling starry night behind him",
+    "portrait": "/narrators/headmaster.jpg"
   },
   {
     "voice_id": "BOlLK4vR2dN1Afo7umiz",
     "slug": "wiseguy",
     "name": "Dante",
     "tagline": "The Jersey wiseguy",
-    "preview_url": "/narrators/wiseguy.mp3"
+    "preview_url": "/narrators/wiseguy.mp3",
+    "persona": "Grew up above his family's deli, writes screenplays on napkins, and tells every story like it's the best thing that ever happened to him. Fast, raw and full of heart.",
+    "traits": [
+      "Raspy",
+      "Streetwise",
+      "Restless"
+    ],
+    "best_for": [
+      "Crime",
+      "Thrillers",
+      "Funny stories"
+    ],
+    "portrait_prompt": "Head-and-shoulders portrait of a young Italian-American man in his late twenties with slicked-back dark hair, a black leather jacket and a wry, restless grin, city lights swirling behind him at night",
+    "portrait": "/narrators/wiseguy.jpg"
   },
   {
     "voice_id": "55jQjCPfRmFUb8dt17Ob",
     "slug": "philosopher",
     "name": "Everett",
     "tagline": "The mellow philosopher",
-    "preview_url": "/narrators/philosopher.mp3"
+    "preview_url": "/narrators/philosopher.mp3",
+    "persona": "Left a London lecture hall for a California hillside decades ago and never stopped wondering. Makes every page feel like a long, amused conversation about what it all means.",
+    "traits": [
+      "Mellow",
+      "Playful",
+      "Resonant"
+    ],
+    "best_for": [
+      "Non-fiction",
+      "Philosophy",
+      "Essays"
+    ],
+    "portrait_prompt": "Head-and-shoulders portrait of an older gentleman with swept-back silver hair, a tweed jacket and open collar, gentle amused smile, sunlit hillside garden with swirling sky behind him",
+    "portrait": "/narrators/philosopher.jpg"
   },
   {
     "voice_id": "ZQJYqUuoRWwWagXRf02S",
     "slug": "noir",
     "name": "Harlan",
     "tagline": "The midnight noir",
-    "preview_url": "/narrators/noir.mp3"
+    "preview_url": "/narrators/noir.mp3",
+    "persona": "Twenty years on the night shift of a city that never sleeps. Low, slow and smoky, he can make a grocery list sound like a confession.",
+    "traits": [
+      "Smoky",
+      "Low",
+      "World-weary"
+    ],
+    "best_for": [
+      "Mystery",
+      "Noir",
+      "Horror"
+    ],
+    "portrait_prompt": "Head-and-shoulders portrait of a world-weary middle-aged man in a fedora and trench coat with the collar turned up, rain falling under a glowing streetlamp, swirling night sky",
+    "portrait": "/narrators/noir.jpg"
   }
 ]

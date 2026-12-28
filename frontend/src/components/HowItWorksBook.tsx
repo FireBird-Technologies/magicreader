@@ -24,9 +24,9 @@ const STEPS: Step[] = [
     body: "Your narrator reads on and turns the pages for you.",
     detail: (
       <>
-        The voice is yours to choose: <b>George</b>, a warm British storyteller, reads by default with ElevenLabs
-        Eleven v4. Pick from the voice library, design a new narrator from one sentence, or clone your own voice
-        from a few minutes of audio.
+        Choose a house narrator: <b>Aldous</b> the ancient headmaster, <b>Dante</b> the Jersey wiseguy,{" "}
+        <b>Everett</b> the mellow philosopher or <b>Harlan</b> the midnight noir. Or design a narrator from one
+        sentence, or clone your own voice from a few minutes of audio.
       </>
     ),
     icon: <VoiceSwirlIcon />,
@@ -120,7 +120,7 @@ export function HowItWorksBook({ cta }: { cta: ReactNode }) {
               {/* left base page: the opening */}
               <div className={`${paper} relative overflow-hidden rounded-l-minimal`}>
                 <div className="flex h-full flex-col justify-center px-12">
-                  <p className="eyebrow !text-cobalt dark:!text-sun">Bookreader</p>
+                  <p className="eyebrow !text-cobalt dark:!text-sun">Magicreader</p>
                   <p className="mt-4 text-3xl font-semibold leading-tight tracking-[-0.03em]">
                     The book opens before a single picture is drawn.
                   </p>

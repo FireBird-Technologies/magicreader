@@ -35,6 +35,20 @@ class Settings(BaseSettings):
     elevenlabs_image_resolution: str = "1K"
     elevenlabs_video_model: str = "veo-3.1-fast-generate-001"
     video_duration_secs: int = 4  # Veo allows 4, 6 or 8
+    # Share of pages (0 to 1) that randomly become moving paintings once their
+    # illustration is ready, on the paid plan. Each one is a video generation. 0 turns it off.
+    video_page_share: float = 0.25
+    # Each book gets an instrumental theme (Eleven Music) that loops under the narration.
+    book_music: bool = True
+    elevenlabs_music_model: str = "music_v1"
+    music_length_secs: int = 90
+    # Cloudflare R2 for videos (page animations and exported MP4s). All five set = on;
+    # otherwise videos are kept in the local media folder.
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = ""
+    r2_public_url: str = ""  # e.g. https://pub-xxxx.r2.dev or a custom domain on the bucket
     default_voice_id: str = "JBFqnCBsd6RMkjVDRZzb"  # ElevenLabs premade "George"
 
     stripe_secret_key: str = ""

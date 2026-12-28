@@ -9,6 +9,8 @@ export default {
       fontFamily: {
         sans: ['"Geist Variable"', "ui-sans-serif", "system-ui", "sans-serif"],
         mono: ['"Geist Mono Variable"', "ui-monospace", "monospace"],
+        // a book face for reading, from fonts every system already has
+        serif: ['"Iowan Old Style"', '"Palatino Linotype"', "Palatino", "Georgia", "serif"],
       },
       // Van Gogh palette, switched per theme in index.css
       colors: {

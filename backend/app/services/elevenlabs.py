@@ -2,6 +2,8 @@
 and the Image & Video "flows" API)."""
 
 import asyncio
+import base64
+import re
 
 import httpx
 
@@ -112,7 +114,7 @@ def tts_supports_full_settings(model_id: str | None = None) -> bool:
     return not (model_id or settings.elevenlabs_tts_model).startswith("eleven_v4")
 
 
-async def text_to_speech(text: str, voice_id: str, voice_settings: dict) -> bytes:
+def _voice_settings(voice_settings: dict) -> dict:
     vs = {
         "stability": float(voice_settings.get("stability", 0.5)),
         "similarity_boost": float(voice_settings.get("similarity_boost", 0.75)),
@@ -121,13 +123,66 @@ async def text_to_speech(text: str, voice_id: str, voice_settings: dict) -> byte
         vs["style"] = float(voice_settings.get("style", 0.0))
         vs["use_speaker_boost"] = bool(voice_settings.get("use_speaker_boost", True))
         vs["speed"] = float(voice_settings.get("speed", 1.0))
-    payload = {"text": text, "model_id": settings.elevenlabs_tts_model, "voice_settings": vs}
+    return vs
+
+
+async def text_to_speech(text: str, voice_id: str, voice_settings: dict) -> bytes:
+    payload = {"text": text, "model_id": settings.elevenlabs_tts_model, "voice_settings": _voice_settings(voice_settings)}
     async with httpx.AsyncClient(timeout=120) as client:
         r = await client.post(
             f"{BASE}/v1/text-to-speech/{voice_id}",
             params={"output_format": "mp3_44100_128"},
             headers=_headers(),
             json=payload,
+        )
+    _raise(r)
+    return r.content
+
+
+async def text_to_speech_timed(text: str, voice_id: str, voice_settings: dict) -> tuple[bytes, dict]:
+    """Narration plus per-character timing: alignment has characters,
+    character_start_times_seconds and character_end_times_seconds."""
+    payload = {"text": text, "model_id": settings.elevenlabs_tts_model, "voice_settings": _voice_settings(voice_settings)}
+    async with httpx.AsyncClient(timeout=180) as client:
+        r = await client.post(
+            f"{BASE}/v1/text-to-speech/{voice_id}/with-timestamps",
+            params={"output_format": "mp3_44100_128"},
+            headers=_headers(),
+            json=payload,
+        )
+    _raise(r)
+    data = r.json()
+    return base64.b64decode(data["audio_base64"]), data.get("alignment") or {}
+
+
+def word_timings(spoken: str, alignment: dict, text: str) -> list[list[float]] | None:
+    """[start, end] seconds for every whitespace-separated word of `text`, which
+    must be the tail of `spoken` (the narration may open with a chapter title)."""
+    chars = alignment.get("characters") or []
+    starts = alignment.get("character_start_times_seconds") or []
+    ends = alignment.get("character_end_times_seconds") or []
+    if "".join(chars) != spoken or len(starts) != len(chars) or not spoken.endswith(text):
+        return None
+    offset = len(spoken) - len(text)
+    return [
+        [round(starts[offset + m.start()], 3), round(ends[offset + m.end() - 1], 3)]
+        for m in re.finditer(r"\S+", text)
+    ]
+
+
+async def compose_music(prompt: str, length_ms: int) -> bytes:
+    """An instrumental track from a text prompt (Eleven Music)."""
+    async with httpx.AsyncClient(timeout=300) as client:
+        r = await client.post(
+            f"{BASE}/v1/music",
+            params={"output_format": "mp3_44100_128"},
+            headers=_headers(),
+            json={
+                "prompt": prompt,
+                "music_length_ms": length_ms,
+                "model_id": settings.elevenlabs_music_model,
+                "force_instrumental": True,
+            },
         )
     _raise(r)
     return r.content

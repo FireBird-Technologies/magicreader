@@ -32,6 +32,8 @@ class User(Base):
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     voice_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # answers to the first-book survey: found_us, creating, audience
+    survey: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     voice_settings: Mapped[dict] = mapped_column(JSON, default=lambda: dict(DEFAULT_VOICE_SETTINGS))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -48,6 +50,17 @@ class Book(Base):
     recurring_elements: Mapped[str] = mapped_column(Text, default="")
     palette: Mapped[list] = mapped_column(JSON, default=list)
     chapters: Mapped[list] = mapped_column(JSON, default=list)
+    theme: Mapped[str] = mapped_column(Text, default="")
+    music_prompt: Mapped[str] = mapped_column(Text, default="")
+    music_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # none | pending | ready | failed
+    music_status: Mapped[str] = mapped_column(String(20), default="none")
+    # the narrated MP4 export: none | pending | ready | failed
+    export_video_status: Mapped[str] = mapped_column(String(20), default="none")
+    export_video_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    export_video_progress: Mapped[int] = mapped_column(Integer, default=0)
+    # set while the book has a public read-only link at /s/<share_token>
+    share_token: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     pages: Mapped[list["Page"]] = relationship(
