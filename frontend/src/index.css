@@ -276,3 +276,103 @@ input[type="range"]::-moz-range-thumb {
     animation: none !important;
   }
 }
+
+/* A quiet stand-in for spinners: a thin line of ink that drifts across. */
+@layer components {
+  .ink-line {
+    @apply relative block h-[2px] w-full overflow-hidden rounded-full bg-ink/10;
+  }
+  .ink-line::after {
+    content: "";
+    @apply absolute inset-y-0 left-0 w-1/3 rounded-full bg-sun/80;
+    animation: ink-drift 1.6s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  }
+  /* placeholder blocks while content arrives: still, not flashing */
+  .placeholder {
+    @apply rounded-minimal bg-ink/[0.06];
+  }
+}
+@keyframes ink-drift {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ink-line::after { animation: none; @apply w-full opacity-40; }
+}
+
+/* Quill, the mascot on the creation screen: a quill pen writing on a floating scroll */
+.quill-scroll { animation: quill-float 7s ease-in-out infinite; }
+.quill-ink { animation: quill-float 7s ease-in-out -2.3s infinite; }
+.quill-pen { animation: quill-write 14s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.quill-wobble { animation: quill-wobble 0.9s ease-in-out infinite alternate; }
+.quill-nibglow { animation: quill-glow 2.6s ease-in-out infinite; }
+.quill-glow { animation: quill-glow 5s ease-in-out infinite; }
+.quill-caret { animation: quill-caret 1s steps(1) infinite; }
+.quill-line { stroke-dasharray: 100; stroke-dashoffset: 100; }
+.quill-line-1 { animation: quill-line-1 14s linear infinite; }
+.quill-line-2 { animation: quill-line-2 14s linear infinite; }
+.quill-line-3 { animation: quill-line-3 14s linear infinite; }
+.quill-drop { opacity: 0; animation: quill-drop 2.6s ease-out var(--d, 0s) infinite; }
+.quill-spark { opacity: 0; animation: quill-spark 5.5s ease-in-out var(--d, 0s) infinite; box-shadow: 0 0 8px 2px rgb(244 196 48 / 0.7); }
+
+/* the nib follows the three lines of writing, then lifts back to the top */
+@keyframes quill-write {
+  0% { transform: translate(92px, 82px); }
+  26% { transform: translate(228px, 82px); }
+  31% { transform: translate(92px, 112px); }
+  57% { transform: translate(228px, 112px); }
+  62% { transform: translate(92px, 142px); }
+  80% { transform: translate(178px, 142px); }
+  86% { transform: translate(196px, 166px); }
+  92%, 100% { transform: translate(92px, 82px); }
+}
+@keyframes quill-line-1 { 0% { stroke-dashoffset: 100; opacity: 1; } 26% { stroke-dashoffset: 0; } 90% { stroke-dashoffset: 0; opacity: 1; } 97%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes quill-line-2 { 0%, 31% { stroke-dashoffset: 100; opacity: 1; } 57% { stroke-dashoffset: 0; } 90% { stroke-dashoffset: 0; opacity: 1; } 97%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes quill-line-3 { 0%, 62% { stroke-dashoffset: 100; opacity: 1; } 86% { stroke-dashoffset: 0; } 90% { stroke-dashoffset: 0; opacity: 1; } 97%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes quill-wobble { from { transform: rotate(-2deg) translateY(0); } to { transform: rotate(1.5deg) translateY(-1.5px); } }
+@keyframes quill-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes quill-glow { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@keyframes quill-caret { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes quill-drop {
+  0% { opacity: 0.9; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-10px, -18px) scale(0.3); }
+}
+@keyframes quill-spark {
+  0% { opacity: 0; transform: translateY(8px) scale(0.4); }
+  30% { opacity: 1; transform: translateY(-6px) scale(1); }
+  100% { opacity: 0; transform: translateY(-34px) scale(0.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quill-scroll, .quill-ink, .quill-pen, .quill-wobble, .quill-nibglow, .quill-glow, .quill-spark, .quill-caret, .quill-drop, .quill-line { animation: none !important; }
+  .quill-pen { transform: translate(178px, 142px); }
+  .quill-line { stroke-dashoffset: 0; }
+  .quill-spark { opacity: 0.6; }
+}
+
+/* The scroll inside a book page: a slim gold ribbon on a stitched binding thread,
+   and the words fading softly at the edges like ink into paper. */
+/* Firefox only: in Chrome these standard properties would switch off the ::-webkit-scrollbar styling */
+@supports (-moz-appearance: none) {
+  .book-scroll { scrollbar-width: thin; scrollbar-color: rgb(var(--sun) / 0.75) transparent; }
+}
+.book-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 64px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 64px), transparent 100%);
+}
+.book-scroll::-webkit-scrollbar { width: 12px; }
+.book-scroll::-webkit-scrollbar-track {
+  margin: 28px 0;
+  background: radial-gradient(circle, rgb(var(--paper-ink) / 0.22) 1px, transparent 1.5px) center / 12px 7px repeat-y;
+}
+.book-scroll::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background:
+    linear-gradient(to bottom, rgb(var(--sun)), rgb(201 142 28)) padding-box;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.25);
+}
+.book-scroll::-webkit-scrollbar-thumb:hover {
+  border-width: 3px;
+  background: linear-gradient(to bottom, rgb(var(--sun)), rgb(214 64 47 / 0.9)) padding-box;
+}
+.book-scroll::-webkit-scrollbar-button { display: none; height: 0; }

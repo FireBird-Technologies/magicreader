@@ -5,6 +5,7 @@ is missing, using the app's own ElevenLabs pipeline:
 - page illustrations (JPEG), narration in each book's narrator voice with word
   timings for the ink effect, and each book's music theme
 - a painted portrait for every house narrator
+- a preview image for every illustration look, all of the same scene
 
 Existing files are skipped, so it is safe to re-run; delete a file to redo it.
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.config import settings  # noqa: E402
+from app.looks import PRESETS, PREVIEW_SCENE  # noqa: E402
 from app.services import elevenlabs as el  # noqa: E402
 
 FEATURED = ROOT / "frontend/src/featured.json"
@@ -105,6 +107,9 @@ async def main() -> None:
         for n in narrators:
             if not out(n["portrait"]).exists():
                 jobs.append(image(client, f"{n['portrait_prompt']}. Style: {PORTRAIT_STYLE}", out(n["portrait"]), "3:4"))
+        for look in PRESETS:
+            if not out(look["image"]).exists():
+                jobs.append(image(client, f"{PREVIEW_SCENE}. Style: {look['art_style']}", out(look["image"]), "4:3"))
         results = await asyncio.gather(*jobs, return_exceptions=True)
 
     FEATURED.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

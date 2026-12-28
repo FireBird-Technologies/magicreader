@@ -179,7 +179,7 @@ export function ShowcaseBook() {
       </div>
 
       {/* controls + the speaker */}
-      <div className="mt-10 grid items-stretch gap-4 md:grid-cols-[1fr_auto]">
+      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] items-stretch gap-4 md:grid-cols-[minmax(0,1fr)_auto]">
         <div className="card flex items-center gap-4 p-4">
           <span className="relative">
             <span
@@ -208,7 +208,7 @@ export function ShowcaseBook() {
           </p>
         </div>
 
-        <div className="card flex items-center gap-2 p-3">
+        <div className="card flex flex-wrap items-center gap-2 p-3">
           <MusicControl music={music} />
           <button className="btn-outline !px-2.5" onClick={() => go(index - 1)} disabled={index === 0} aria-label="Previous page">
             <ChevronLeft size={16} />

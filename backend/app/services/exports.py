@@ -55,11 +55,15 @@ def _chapter_starts(pages: list[Page]) -> set[int]:
 
 # ---------------------------------------------------------------------------- EPUB
 
-async def build_epub(book: Book) -> bytes:
-    pages = list(book.pages)
+def _pick(book: Book, only: set[int] | None) -> list[Page]:
+    return [p for p in book.pages if only is None or p.index in only]
+
+
+async def build_epub(book: Book, only: set[int] | None = None) -> bytes:
+    pages = _pick(book, only)
     starts = _chapter_starts(pages)
     images = await asyncio.gather(*(_image(p) for p in pages))
-    uid = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, book.id)}"
+    uid = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, f'magicreader-book-{book.id}')}"
     t = html.escape(book.title)
 
     files: dict[str, bytes | str] = {}
@@ -122,9 +126,9 @@ async def build_epub(book: Book) -> bytes:
 
 # ---------------------------------------------------------------------------- PDF
 
-async def build_pdf(book: Book) -> bytes:
+async def build_pdf(book: Book, only: set[int] | None = None) -> bytes:
     """Landscape spreads: the illustration on the left, the words on the right."""
-    pages = list(book.pages)
+    pages = _pick(book, only)
     starts = _chapter_starts(pages)
     images = await asyncio.gather(*(_image(p) for p in pages))
     pw, ph, m = 842, 595, 36  # A4 landscape, in points
@@ -214,7 +218,7 @@ def _title_card(title: str, out: Path) -> None:
         "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2", str(out))
 
 
-def _save_book(book_id: str, **fields) -> None:
+def _save_book(book_id: int, **fields) -> None:
     with SessionLocal() as db:
         book = db.get(Book, book_id)
         if book:
@@ -223,7 +227,7 @@ def _save_book(book_id: str, **fields) -> None:
             db.commit()
 
 
-async def export_video(book_id: str) -> None:
+async def export_video(book_id: int, only: set[int] | None = None) -> None:
     from ..routers.books import narration  # late import: the router imports this module
 
     try:
@@ -231,7 +235,7 @@ async def export_video(book_id: str) -> None:
             work = Path(tmp)
             book = db.get(Book, book_id)
             owner = db.get(User, book.user_id)
-            pages = list(book.pages)
+            pages = _pick(book, only)
             title, music_url = book.title, book.music_url if book.music_status == "ready" else None
             segments = [work / "title.mp4"]
             await asyncio.to_thread(_title_card, title, segments[0])

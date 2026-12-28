@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import FastAPI
@@ -6,13 +7,16 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 
 from .config import settings
-from .db import Base, add_missing_columns, engine
-from .routers import auth, billing, books, shared, voices
+from .db import Base, add_missing_columns, engine, migrate_book_ids, relax_not_null
+from .routers import auth, billing, books, shared, unsubscribe, voices
+from .services import update_emails
 
 logging.basicConfig(level=logging.INFO)
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns()
+migrate_book_ids()  # after the columns, so every old column is there to copy
+relax_not_null()  # e.g. users.google_sub, which email accounts don't have
 
 app = FastAPI(title="Illustrated Book Reader")
 app.add_middleware(
@@ -28,6 +32,17 @@ app.include_router(books.router)
 app.include_router(shared.router)
 app.include_router(voices.router)
 app.include_router(billing.router)
+app.include_router(unsubscribe.router)
+
+_background: set[asyncio.Task] = set()
+
+
+@app.on_event("startup")
+async def start_update_emails() -> None:
+    # product update emails go out in daily batches (see app/services/update_emails.py)
+    task = asyncio.create_task(update_emails.scheduler())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 # Generated images and videos (file names are random UUIDs)

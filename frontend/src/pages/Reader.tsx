@@ -1,45 +1,61 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, List, Loader2, Maximize, Minimize, Pause, Play, RefreshCw, Settings2, Share2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, Maximize, Minimize, MoreHorizontal, Pause, Play, RefreshCw, Settings2, Share2, SkipForward, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { InkText, useLiveWord, type WordTimings } from "../components/InkText";
 import { PageArt } from "../components/PageArt";
 import { PageLayout, freeSide } from "../components/PageLayout";
 import { PageTurner } from "../components/PageTurner";
 import { ShareMenu } from "../components/ShareMenu";
-import { MusicControl, useBookMusic } from "../components/BookMusic";
+import { MusicBar, useBookMusic } from "../components/BookMusic";
 import { DownloadMenu } from "../components/DownloadMenu";
-import { TextMenu } from "../components/TextMenu";
+import { ContentsPanel, NarrationPanel, TextPanel, type Sleep } from "../components/ReaderPanels";
 import { paceFor } from "../lib/pace";
-import { FONT, TEXT_SIZE, layoutFor, useReaderPrefs } from "../lib/readerPrefs";
+import { FONT, TEXT_SIZE, layoutFor, useReaderPrefs, type ReaderPrefs } from "../lib/readerPrefs";
 import { useCast } from "../components/NarratorCard";
-import { toBook, type FeaturedBook } from "../featured";
+import { FEATURED, toBook, type FeaturedBook } from "../featured";
 import { VoiceSwirlIcon } from "../components/VGIcons";
 import { UpgradeButton } from "../components/Shell";
-import { api, ApiError, type Book } from "../lib/api";
+import { api, ApiError, type Book, type BookSummary, type VoiceLibrary } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 const progressKey = (key: string) => `bookreader_progress_${key}`;
+const UP_NEXT_SECS = 8;
 
-/** The reader. With `shared`, it opens a book through its public link: read-only,
- * and narration plays only for pages the owner has already narrated. */
-export default function Reader({ shared = false, featured }: { shared?: boolean; featured?: FeaturedBook }) {
+/** How fast a page is read: the chosen speed, shaped by the page's tone when that is on. */
+const rateFor = (prefs: ReaderPrefs, text: string) =>
+  Math.min(2, Math.max(0.5, prefs.speed * (prefs.pace === "tone" ? paceFor(text).rate : 1)));
+
+const clock = (s: number) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
+
+type Props = { shared?: boolean; featured?: FeaturedBook };
+
+/** The reader. Keyed by book, so moving on to the next book starts fresh. */
+export default function Reader(props: Props) {
   const { id = "", token = "" } = useParams();
+  return <ReaderView key={props.featured ? props.featured.slug : props.shared ? token : id} {...props} />;
+}
+
+/** With `shared`, it opens a book through its public link: read-only, and narration
+ * plays only for pages the owner has already narrated. */
+function ReaderView({ shared = false, featured }: Props) {
+  const { id = "", token = "" } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const key = featured ? `featured_${featured.slug}` : shared ? token : id;
   const base = shared ? `/shared/${token}` : `/books/${id}`;
   // shared links and Library books are read-only
   const readOnly = shared || !!featured;
   const cast = useCast();
   const [prefs, updatePrefs] = useReaderPrefs();
-  const paceOn = useRef(prefs.pace === "tone");
-  paceOn.current = prefs.pace === "tone";
-  const { user } = useAuth();
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const { user, refresh } = useAuth();
   const [book, setBook] = useState<Book | null>(null);
   const [loadError, setLoadError] = useState("");
   const [index, setIndex] = useState(() => Number(localStorage.getItem(progressKey(key)) ?? 0));
-  const [tocOpen, setTocOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
-  // full screen: the whole reader (toolbar, book and controls) fills the screen
+  // full screen: the book and its player fill the screen
   const root = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useEffect(() => {
@@ -47,6 +63,26 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
+  // in full screen the player tucks itself away after a few quiet seconds, and comes back on any movement
+  const [idle, setIdle] = useState(false);
+  const [overControls, setOverControls] = useState(false);
+  useEffect(() => {
+    if (!full) return void setIdle(false);
+    let t = 0;
+    const wake = () => {
+      setIdle(false);
+      clearTimeout(t);
+      t = window.setTimeout(() => setIdle(true), 3000);
+    };
+    wake();
+    const events = ["mousemove", "pointerdown", "keydown", "touchstart", "wheel"] as const;
+    events.forEach((e) => window.addEventListener(e, wake, { passive: true }));
+    return () => {
+      clearTimeout(t);
+      events.forEach((e) => window.removeEventListener(e, wake));
+    };
+  }, [full]);
+
   const toggleFull = () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else root.current?.requestFullscreen().catch(() => {});
@@ -58,6 +94,7 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
   const audio = useRef<HTMLAudioElement>(new Audio());
   const audioCache = useRef(new Map<number, Promise<{ url: string; words: WordTimings | null }>>());
   const [timings, setTimings] = useState<{ page: number; words: WordTimings | null } | null>(null);
+  const [time, setTime] = useState({ at: 0, of: 0 });
   const loadedIndex = useRef<number | null>(null);
   const session = useRef(0);
 
@@ -98,8 +135,40 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     localStorage.setItem(progressKey(key), String(safeIndex));
   }, [key, safeIndex]);
 
+  // ---------------------------------------------------------------- the next book
+  const [myBooks, setMyBooks] = useState<BookSummary[] | null>(null);
+  useEffect(() => {
+    if (!readOnly) api.get<BookSummary[]>("/books").then(setMyBooks).catch(() => {});
+  }, [readOnly]);
+  const nextBook = useMemo(() => {
+    if (featured) {
+      const b = FEATURED[FEATURED.findIndex((f) => f.slug === featured.slug) + 1];
+      return b ? { key: `featured_${b.slug}`, title: b.title, cover: b.cover, path: `/explore/${b.slug}`, audio: b.pages[0].audio, image: b.pages[0].image, own: null } : null;
+    }
+    if (myBooks) {
+      const list = myBooks.filter((b) => b.status !== "failed");
+      const b = list[list.findIndex((x) => x.id === Number(id)) + 1];
+      return b ? { key: String(b.id), title: b.title, cover: b.cover_url, path: `/book/${b.id}`, audio: null, image: b.cover_url, own: b.id } : null;
+    }
+    return null;
+  }, [featured, myBooks, id]);
+  const [upNext, setUpNext] = useState<number | null>(null);
+  const prefetchedNext = useRef(false);
+
+  const goNextBook = useCallback(() => {
+    if (!nextBook) return;
+    localStorage.setItem(progressKey(nextBook.key), "0");
+    navigate(nextBook.path, { state: { autoplay: true } });
+  }, [navigate, nextBook]);
+
+  useEffect(() => {
+    if (upNext === null) return;
+    if (upNext <= 0) return goNextBook();
+    const t = setTimeout(() => setUpNext((n) => (n === null ? null : n - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [upNext, goNextBook]);
+
   // ---------------------------------------------------------------- narration
-  const freeLimit = readOnly || user?.is_pro ? Infinity : user?.limits.free_audio_pages ?? 5;
 
   const fetchAudio = useCallback(
     (i: number) => {
@@ -124,6 +193,33 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     [base, featured],
   );
 
+  /** Load what comes next while this page is read: narration for the next two pages,
+   * and their pictures and animations, so turning the page never waits. */
+  const warmAhead = useCallback(
+    (i: number) => {
+      for (const n of [i + 1, i + 2]) {
+        const p = pagesRef.current[n];
+        if (!p) continue;
+        fetchAudio(n).catch(() => {});
+        if (p.image_url) new Image().src = p.image_url;
+        if (p.video_status === "ready" && p.video_url) fetch(p.video_url).catch(() => {});
+      }
+    },
+    [fetchAudio],
+  );
+
+  // The opening page's narration loads as soon as the book is open, so the first
+  // press of Listen plays at once. Only that page: browsing never spends narration.
+  const openingWarmed = useRef(false);
+  const pageCount = book?.pages.length ?? 0;
+  useEffect(() => {
+    if (openingWarmed.current || !pageCount) return;
+    const p = pagesRef.current[index];
+    if (!p || (!featured && !p.text.trim())) return;
+    openingWarmed.current = true;
+    fetchAudio(index).catch(() => {});
+  }, [pageCount, index, featured, fetchAudio]);
+
   const stop = useCallback(() => {
     session.current++;
     audio.current.pause();
@@ -135,28 +231,24 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     async (i: number) => {
       const mySession = ++session.current;
       setAudioError(null);
+      setUpNext(null);
       setIndex(i);
-      if (i >= freeLimit) {
-        stop();
-        setAudioError({ message: `The free plan narrates the first ${freeLimit} pages of each book.`, upgrade: true });
-        return;
-      }
       setPlaying(true);
       setAudioLoading(true);
       try {
-        const { url, words } = await fetchAudio(i);
+        const pending = fetchAudio(i);
+        warmAhead(i); // the next pages load alongside this one
+        const { url, words } = await pending;
         if (mySession !== session.current) return;
-        audio.current.src = url;
-        // the page's pace: slower for calm or sad passages, faster for action
-        const rate = paceOn.current ? paceFor(pagesRef.current[i]?.text ?? "").rate : 1;
-        audio.current.defaultPlaybackRate = rate;
-        audio.current.playbackRate = rate;
-        audio.current.preservesPitch = true;
+        const el = audio.current;
+        el.src = url;
+        // the page's pace: the chosen speed, slower for calm passages, faster for action
+        el.defaultPlaybackRate = el.playbackRate = rateFor(prefsRef.current, pagesRef.current[i]?.text ?? "");
+        el.preservesPitch = true;
         loadedIndex.current = i;
         setTimings({ page: i, words });
-        await audio.current.play();
+        await el.play();
         setAudioLoading(false);
-        if (i + 1 < count && i + 1 < freeLimit) fetchAudio(i + 1).catch(() => {});
       } catch (e) {
         if (mySession !== session.current) return;
         const err = e as ApiError;
@@ -167,19 +259,79 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
         });
       }
     },
-    [count, fetchAudio, freeLimit, stop],
+    [fetchAudio, shared, stop, warmAhead],
   );
 
+  // ---------------------------------------------------------------- sleep timer
+  const [sleep, setSleep] = useState<Sleep>("off");
+  const sleepRef = useRef(sleep);
+  sleepRef.current = sleep;
+  const [sleepLeft, setSleepLeft] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof sleep !== "number") return setSleepLeft(null);
+    const end = Date.now() + sleep * 60_000;
+    const tick = () => {
+      const left = (end - Date.now()) / 1000;
+      if (left <= 0) {
+        stop();
+        setSleep("off");
+      } else setSleepLeft(clock(left));
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [sleep, stop]);
+
+  // ---------------------------------------------------------------- end of a page
   useEffect(() => {
     const el = audio.current;
     const onEnded = () => {
-      const next = (loadedIndex.current ?? 0) + 1;
-      if (next < count) playFrom(next);
-      else stop();
+      const cur = loadedIndex.current ?? 0;
+      const next = cur + 1;
+      const pages = pagesRef.current;
+      const p = prefsRef.current;
+      if (sleepRef.current === "chapter" && (next >= pages.length || pages[next].chapter_index !== pages[cur].chapter_index)) {
+        setSleep("off");
+        return stop();
+      }
+      if (next >= pages.length) {
+        stop();
+        if (p.nextBook && nextBook) setUpNext(UP_NEXT_SECS);
+        return;
+      }
+      if (!p.autoTurn) return stop();
+      // turn the page now; the narrator starts after the chosen pause
+      const mine = session.current;
+      setIndex(next);
+      setTimeout(() => mine === session.current && playFrom(next), p.gap * 1000);
     };
+    const onTime = () => setTime({ at: el.currentTime, of: el.duration || 0 });
     el.addEventListener("ended", onEnded);
-    return () => el.removeEventListener("ended", onEnded);
-  }, [count, playFrom, stop]);
+    el.addEventListener("timeupdate", onTime);
+    el.addEventListener("loadedmetadata", onTime);
+    return () => {
+      el.removeEventListener("ended", onEnded);
+      el.removeEventListener("timeupdate", onTime);
+      el.removeEventListener("loadedmetadata", onTime);
+    };
+  }, [playFrom, stop, nextBook]);
+
+  // on the last page, get the next book ready while this one finishes
+  useEffect(() => {
+    if (!playing || !prefs.nextBook || !nextBook || safeIndex < count - 1 || prefetchedNext.current) return;
+    prefetchedNext.current = true;
+    if (nextBook.image) new Image().src = nextBook.image;
+    if (nextBook.audio) fetch(nextBook.audio).catch(() => {});
+    if (nextBook.own) api.blob(`/books/${nextBook.own}/pages/0/audio`).catch(() => {});
+  }, [playing, prefs.nextBook, nextBook, safeIndex, count]);
+
+  // pictures for the next pages load even when just reading
+  useEffect(() => {
+    for (const n of [safeIndex + 1, safeIndex + 2]) {
+      const url = pagesRef.current[n]?.image_url;
+      if (url) new Image().src = url;
+    }
+  }, [safeIndex, book]);
 
   useEffect(() => {
     const el = audio.current;
@@ -189,6 +341,14 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
       cache.forEach((p) => p.then((a) => URL.revokeObjectURL(a.url)).catch(() => {}));
     };
   }, []);
+
+  // arriving from the previous book's "up next": carry on reading
+  const autoplayed = useRef(false);
+  useEffect(() => {
+    if (!book || autoplayed.current || !(location.state as { autoplay?: boolean } | null)?.autoplay) return;
+    autoplayed.current = true;
+    playFrom(0);
+  }, [book, location.state, playFrom]);
 
   const togglePlay = () => {
     if (playing) return stop();
@@ -200,19 +360,44 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     playFrom(safeIndex);
   };
 
+  // speed or tone changed: apply it to the page being read
   useEffect(() => {
     const i = loadedIndex.current;
     if (i === null) return;
-    const rate = prefs.pace === "tone" ? paceFor(pagesRef.current[i]?.text ?? "").rate : 1;
-    audio.current.defaultPlaybackRate = rate;
-    audio.current.playbackRate = rate;
-  }, [prefs.pace]);
+    audio.current.defaultPlaybackRate = audio.current.playbackRate = rateFor(prefs, pagesRef.current[i]?.text ?? "");
+  }, [prefs]);
+
+  // ---------------------------------------------------------------- choosing a narrator
+  const [voices, setVoices] = useState<VoiceLibrary | null>(null);
+  const [savingVoice, setSavingVoice] = useState(false);
+  useEffect(() => {
+    if (!readOnly) api.get<VoiceLibrary>("/voices").then(setVoices).catch(() => {});
+  }, [readOnly]);
+  const pickVoice = async (voice_id: string) => {
+    if (!voices || voice_id === voices.selected_voice_id) return;
+    setSavingVoice(true);
+    try {
+      await api.put("/voices/selection", { voice_id, settings: voices.settings });
+      setVoices({ ...voices, selected_voice_id: voice_id });
+      refresh();
+      // narration made with the old voice is dropped; the current page restarts in the new one
+      const old = [...audioCache.current.values()];
+      audioCache.current.clear();
+      old.forEach((p) => p.then((a) => URL.revokeObjectURL(a.url)).catch(() => {}));
+      if (playing) playFrom(loadedIndex.current ?? safeIndex);
+    } catch (e) {
+      setAudioError({ message: (e as Error).message });
+    } finally {
+      setSavingVoice(false);
+    }
+  };
 
   // ---------------------------------------------------------------- navigation
   const go = useCallback(
     (i: number) => {
       if (!count) return;
       const next = Math.max(0, Math.min(count - 1, i));
+      setUpNext(null);
       if (playing) playFrom(next);
       else setIndex(next);
     },
@@ -221,7 +406,8 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === "INPUT" || tag === "SELECT") return;
       if (e.key === "ArrowRight") go(safeIndex + 1);
       if (e.key === "ArrowLeft") go(safeIndex - 1);
       if (e.key === "f" || e.key === "F") toggleFull();
@@ -259,23 +445,71 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     }
   };
 
-  const narrator = featured ? cast.find((n) => n.slug === featured.narrator) : undefined;
-  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing && !audioLoading);
-  const inking = playing && !audioLoading && timings?.page === safeIndex && !!timings.words;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [confirm, setConfirm] = useState<"page" | "book" | null>(null);
+  const moreBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: MouseEvent) => !moreBox.current?.contains(e.target as Node) && setMoreOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMoreOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+  const deletePage = async () => {
+    if (!book || !page) return;
+    setConfirm(null);
+    setMoreOpen(false);
+    try {
+      const updated = await api.del<Book>(`/books/${book.id}/pages/${page.index}`);
+      // pages after it moved up, so narration fetched by page number is stale
+      stop();
+      loadedIndex.current = null;
+      const old = [...audioCache.current.values()];
+      audioCache.current.clear();
+      old.forEach((p) => p.then((a) => URL.revokeObjectURL(a.url)).catch(() => {}));
+      setBook(updated);
+      setIndex(Math.min(safeIndex, updated.pages.length - 1));
+    } catch (e) {
+      setArtError({ message: (e as Error).message });
+    }
+  };
+  const deleteBook = async () => {
+    if (!book) return;
+    await api.del(`/books/${book.id}`).catch(() => {});
+    navigate("/library");
+  };
+
+  const fixedNarrator = featured ? cast.find((n) => n.slug === featured.narrator) : undefined;
+  const ownNarrator = cast.find((n) => n.voice_id === (voices?.selected_voice_id ?? user?.voice?.voice_id));
+  const narratorName = fixedNarrator?.name ?? ownNarrator?.name ?? user?.voice?.name ?? "Aldous";
+  const narratorPortrait = fixedNarrator?.portrait ?? ownNarrator?.portrait;
+  // the music starts on its own, quietly, as soon as the book opens
+  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing && !audioLoading, key, musicPending, true);
+  const inking = prefs.glow && playing && !audioLoading && timings?.page === safeIndex && !!timings.words;
   const liveWord = useLiveWord(audio.current, timings?.page === safeIndex ? timings.words : null, inking);
 
   // ---------------------------------------------------------------- render
   if (loadError) return <p className="p-10 text-center text-sm text-ember">{loadError}</p>;
+  if (book?.status === "draft" && !readOnly) return <Navigate to={`/book/${book.id}/setup`} replace />;
   if (!book || !page) {
     return (
-      <div className="flex h-[70vh] items-center justify-center">
-        <Loader2 className="animate-spin text-sun" />
+      <div className="mx-auto max-w-[1440px] px-4 pt-6">
+        <div className="placeholder h-10 w-72" />
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[264px_minmax(0,1fr)]">
+          <div className="placeholder hidden h-72 lg:block" />
+          <div className="placeholder h-[min(66vh,680px)]" />
+        </div>
       </div>
     );
   }
 
-  const chapterFirstPage = (ci: number) => book.pages.find((p) => p.chapter_index === ci)?.index ?? 0;
   const illustrated = book.pages.filter((p) => p.image_status !== "pending").length;
+  const showingTime = loadedIndex.current === safeIndex && time.of > 0;
+  const notice = audioError ?? artError;
   const overlayBtn =
     "flex items-center gap-1.5 rounded-tight border border-white/15 bg-black/45 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#fbf3dc] backdrop-blur transition hover:bg-black/70";
 
@@ -284,217 +518,302 @@ export default function Reader({ shared = false, featured }: { shared?: boolean;
     const lay = layoutFor(prefs.layout, key, i);
     const cs = i === 0 || book.pages[i - 1].chapter_index !== p.chapter_index;
     return (
-            <PageLayout
-              layout={lay}
-              className={full ? "lg:h-[calc(100vh-200px)]" : "lg:h-[min(76vh,700px)]"}
-              art={
-                <>
-                  <PageArt key={`${p.index}-${p.image_url}`} page={p} palette={book.palette} className="h-full w-full" />
-                  {!ghost && !readOnly && (
-                  <div
-                    className={`absolute top-3 z-40 flex gap-1.5 opacity-0 transition duration-300 group-hover:opacity-100 ${
-                      freeSide(lay) === "right" ? "right-3" : "left-3"
-                    }`}
-                  >
-                    {p.image_status === "ready" && p.video_status !== "pending" && (
-                      <button onClick={animate} title={p.video_status === "ready" ? "Animate again" : "Animate this page"} className={overlayBtn}>
-                        <Clapperboard size={13} /> Animate
-                      </button>
-                    )}
-                    {(p.image_status === "ready" || p.image_status === "failed") && p.video_status !== "pending" && (
-                      <button onClick={regenerate} title="Redraw this illustration" className={overlayBtn}>
-                        <RefreshCw size={13} />
-                      </button>
-                    )}
-                  </div>
-                  )}
-                </>
-              }
-              footer={
-                <footer className="relative flex items-center justify-between border-t border-paper-ink/10 px-8 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 sm:px-12">
-                  <span className="truncate">{book.title}</span>
-                  <span>
-                    {i + 1} / {count}
-                  </span>
-                </footer>
-              }
-            >
-              <div data-lenis-prevent={ghost ? undefined : true} className="relative min-h-0 flex-1 overflow-y-auto px-8 py-10 sm:px-12 sm:py-12">
-                {cs && (
-                  <header className="mb-8">
-                    {!/^chapter\b/i.test(p.chapter_title) && <p className="eyebrow !text-cobalt dark:!text-sun">Chapter {p.chapter_index + 1}</p>}
-                    <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.025em]">{p.chapter_title}</h2>
-                    <svg viewBox="0 0 200 12" className="mt-4 h-3 w-40" aria-hidden>
-                      <path d="M2,8 C40,2 70,11 110,6 C140,3 170,9 198,5" fill="none" stroke="rgb(var(--sun))" strokeWidth="3" strokeLinecap="round" filter="url(#brush)" />
-                    </svg>
-                  </header>
+      <PageLayout
+        layout={lay}
+        className={full ? "lg:h-[calc(100vh-150px)]" : "lg:h-[min(66vh,680px)]"}
+        art={
+          <>
+            <PageArt key={`${p.index}-${p.image_url}`} page={p} palette={book.palette} className="h-full w-full" />
+            {!ghost && !readOnly && (
+              <div className={`absolute top-3 z-40 flex gap-1.5 opacity-0 transition duration-300 group-hover:opacity-100 ${freeSide(lay) === "right" ? "right-3" : "left-3"}`}>
+                {p.image_status === "ready" && p.video_status !== "pending" && (
+                  <button onClick={animate} title={p.video_status === "ready" ? "Animate again" : "Animate this page"} className={overlayBtn}>
+                    <Clapperboard size={13} /> Animate
+                  </button>
                 )}
-                <InkText
-                  text={p.text}
-                  live={ghost ? -1 : liveWord}
-                  active={!ghost && inking}
-                  dropCap={cs}
-                  className={`space-y-5 text-paper-ink/90 ${TEXT_SIZE[prefs.size]} ${FONT[prefs.font]}`}
-                />
+                {p.image_status === "moderated" && (
+                  <span className={`${overlayBtn} pointer-events-none !normal-case !tracking-normal`}>The image service declined this scene</span>
+                )}
+                {(p.image_status === "ready" || p.image_status === "failed" || p.image_status === "moderated") && p.video_status !== "pending" && (
+                  <button onClick={regenerate} title="Redraw this illustration" className={overlayBtn}>
+                    <RefreshCw size={13} />
+                  </button>
+                )}
               </div>
-            </PageLayout>
+            )}
+          </>
+        }
+        footer={
+          <footer className="relative flex items-center justify-between border-t border-paper-ink/10 px-8 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 sm:px-12">
+            <span className="truncate">{book.title}</span>
+            <span>
+              {i + 1} / {count}
+            </span>
+          </footer>
+        }
+      >
+        <div data-lenis-prevent={ghost ? undefined : true} className="book-scroll relative min-h-0 flex-1 overflow-y-auto px-8 py-10 sm:px-12 sm:py-12">
+          {cs && (
+            <header className="mb-8">
+              {!/^chapter\b/i.test(p.chapter_title) && <p className="eyebrow !text-cobalt dark:!text-sun">Chapter {p.chapter_index + 1}</p>}
+              <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.025em]">{p.chapter_title}</h2>
+              <svg viewBox="0 0 200 12" className="mt-4 h-3 w-40" aria-hidden>
+                <path d="M2,8 C40,2 70,11 110,6 C140,3 170,9 198,5" fill="none" stroke="rgb(var(--sun))" strokeWidth="3" strokeLinecap="round" filter="url(#brush)" />
+              </svg>
+            </header>
+          )}
+          <InkText
+            text={p.text}
+            live={ghost ? -1 : liveWord}
+            active={!ghost && inking}
+            dropCap={cs}
+            className={`space-y-5 text-paper-ink/90 ${TEXT_SIZE[prefs.size]} ${FONT[prefs.font]}`}
+          />
+        </div>
+      </PageLayout>
     );
   };
 
-  return (
-    <div
-      ref={root}
-      className={`mx-auto px-4 ${full ? "flex h-screen max-w-none flex-col justify-center overflow-auto bg-canvas px-10 py-6" : "max-w-6xl pb-16 pt-8"}`}
-    >
-      {/* toolbar, floating glass */}
-      <div className="glass rise relative z-30 flex flex-wrap items-center gap-3 rounded-minimal p-2 shadow-depth">
-        <Link to={featured ? "/explore" : shared ? "/" : "/library"} className="btn-ghost !px-2.5" aria-label={featured ? "Back to the Library" : shared ? "Magicreader home" : "Back to my books"}>
-          <ArrowLeft size={16} />
-        </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate font-semibold tracking-tight">{book.title}</h1>
-          <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
-            {page.chapter_title}
-            {stillDrawing && (
-              <span className="ml-2 inline-flex items-center gap-1 text-cobalt dark:text-sun">
-                · <Loader2 size={10} className="animate-spin" /> painting {illustrated}/{count}
+  /** The player under the book: turn, play, where you are, who is reading. */
+  const player = (
+    <div className="glass relative overflow-hidden rounded-minimal shadow-depth">
+      {/* how far through this page the narrator is */}
+      {audioLoading ? (
+        <span className="ink-line absolute inset-x-0 top-0 !h-0.5 !rounded-none" />
+      ) : (
+        <span className="absolute inset-x-0 top-0 h-0.5 bg-ink/10">
+          <span className="block h-full bg-sun transition-[width] duration-300 ease-linear" style={{ width: showingTime ? `${(time.at / time.of) * 100}%` : "0%" }} />
+        </span>
+      )}
+      <div className="flex flex-wrap items-center gap-3 p-2.5">
+        <div className="flex items-center gap-1.5">
+          <button className="btn-outline !px-2.5" onClick={() => go(safeIndex - 1)} disabled={safeIndex === 0} aria-label="Previous page">
+            <ChevronLeft size={16} />
+          </button>
+          <button className="btn-primary !h-11 !w-11 !justify-center !rounded-full !p-0" onClick={togglePlay} aria-label={playing ? "Pause narration" : "Play narration"}>
+            {playing ? <Pause size={18} /> : <Play size={18} className="ml-0.5" />}
+          </button>
+          <button className="btn-outline !px-2.5" onClick={() => go(safeIndex + 1)} disabled={safeIndex >= count - 1} aria-label="Next page">
+            <ChevronRight size={16} />
+          </button>
+        </div>
+
+        <div className="flex min-w-0 items-center gap-2.5 pr-2">
+          <span className="relative shrink-0">
+            {narratorPortrait ? (
+              <img src={narratorPortrait} alt="" className="h-9 w-9 rounded-full object-cover ring-1 ring-sky/40" />
+            ) : (
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#2552a6,#0a1a48)] ring-1 ring-sky/40">
+                <VoiceSwirlIcon size={20} />
               </span>
             )}
-          </p>
-        </div>
-
-        <div className="relative">
-          <button className="btn-outline" onClick={() => setTocOpen((o) => !o)}>
-            <List size={15} /> Chapters
-          </button>
-          {tocOpen && (
-            <div data-lenis-prevent className="card absolute right-0 top-full z-40 mt-2 max-h-80 w-72 overflow-y-auto p-1 shadow-float">
-              {book.chapters.map((title, ci) => (
-                <button
-                  key={ci}
-                  onClick={() => {
-                    go(chapterFirstPage(ci));
-                    setTocOpen(false);
-                  }}
-                  className={`block w-full truncate rounded-tight px-3 py-2 text-left text-sm transition hover:bg-ink/[0.07] ${
-                    ci === page.chapter_index ? "font-medium text-ink" : "text-muted"
-                  }`}
-                >
-                  <span className="mr-2 font-mono text-xs text-sun">{String(ci + 1).padStart(2, "0")}</span>
-                  {title}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* who is reading */}
-        {featured && narrator && (
-          <span className="hidden items-center gap-2.5 rounded-minimal border border-line/15 bg-canvas/40 py-1 pl-1 pr-3 md:flex">
-            <img src={narrator.portrait} alt="" className={`h-8 w-8 rounded-full object-cover ring-1 ring-sky/40 ${playing ? "ring-2 ring-sun" : ""}`} />
-            <span className="leading-tight">
-              <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-muted">{playing ? "Reading now" : "Narrated by"}</span>
-              <span className="block text-sm font-medium">{narrator.name}</span>
+            {playing && <span className="absolute -inset-1 animate-swirl rounded-full border-2 border-dashed border-sun/60 [animation-duration:8s]" />}
+          </span>
+          <span className="min-w-0 leading-tight">
+            <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-muted">{playing ? "Reading now" : "Narrator"}</span>
+            <span className="block truncate text-sm font-medium">
+              {narratorName}
+              <span className="ml-2 font-mono text-[11px] font-normal text-muted">
+                {showingTime ? `${clock(time.at)} / ${clock(time.of)}` : ""}
+                {prefs.speed !== 1 ? ` · ${prefs.speed}x` : ""}
+              </span>
             </span>
           </span>
-        )}
-        {!readOnly && (
-        <Link
-          to="/voice"
-          title="Change narrator"
-          className="group hidden items-center gap-2.5 rounded-minimal border border-line/15 bg-canvas/40 py-1 pl-1 pr-3 transition hover:border-sun/50 md:flex"
-        >
-          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#2552a6,#0a1a48)] ring-1 ring-sky/40">
-            {playing && <span className="absolute -inset-1 animate-swirl rounded-full border-2 border-dashed border-sun/60 [animation-duration:8s]" />}
-            <VoiceSwirlIcon size={20} />
+        </div>
+
+        <div className="flex min-w-[180px] flex-1 items-center gap-3">
+          <input type="range" min={0} max={count - 1} value={safeIndex} onChange={(e) => go(Number(e.target.value))} aria-label="Page" />
+          <span className="w-14 shrink-0 text-center font-mono text-xs text-muted">
+            {safeIndex + 1} / {count}
           </span>
-          <span className="leading-tight">
-            <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-muted">{playing ? "Reading now" : "Narrator"}</span>
-            <span className="block text-sm font-medium">{user?.voice?.name ?? "Aldous"}</span>
-          </span>
-        </Link>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={root} style={{ "--backdrop": prefs.backdrop } as CSSProperties} className={`mx-auto px-4 ${full && idle && playing ? "cursor-none" : ""} ${full ? "flex h-screen max-w-none flex-col justify-center gap-4 overflow-auto bg-canvas px-10 py-6" : "max-w-[1440px] pb-16 pt-6"}`}>
+      {/* title bar */}
+      {!full && (
+        <div className="glass rise relative z-30 flex items-center gap-2 rounded-minimal p-2 shadow-depth sm:gap-3">
+          <Link to={featured ? "/explore" : shared ? "/" : "/library"} className="btn-ghost !px-2.5" aria-label={featured ? "Back to the Library" : shared ? "Magicreader home" : "Back to my books"}>
+            <ArrowLeft size={16} />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-lg font-semibold tracking-tight">{book.title}</h1>
+            <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+              {page.chapter_title}
+              {book.theme ? ` · ${book.theme}` : ""}
+              {stillDrawing && <span className="text-cobalt dark:text-sun"> · {illustrated} of {count} painted</span>}
+            </p>
+          </div>
+          <div className="flex items-center gap-1">
+            {!readOnly && (
+              <DownloadMenu
+                bookId={book.id}
+                title={book.title}
+                pages={book.pages}
+                chapterIndex={page.chapter_index}
+                video={book.export_video}
+                onVideoStarted={() => setBook({ ...book, export_video: { status: "pending", url: null, progress: 0 } })}
+              />
+            )}
+            {!readOnly && (
+              <div className="relative">
+                <button className="btn-ghost !px-2.5" onClick={() => setShareOpen((o) => !o)} aria-label="Share" title="Share">
+                  <Share2 size={15} />
+                </button>
+                {shareOpen && (
+                  <ShareMenu
+                    bookId={book.id}
+                    token={book.share_token ?? null}
+                    onToken={(share_token) => setBook({ ...book, share_token })}
+                    onClose={() => setShareOpen(false)}
+                  />
+                )}
+              </div>
+            )}
+            {!readOnly && (
+              <Link to="/voice" className="btn-ghost !px-2.5" aria-label="Voice studio" title="Voice studio">
+                <Settings2 size={15} />
+              </Link>
+            )}
+            {!readOnly && (
+              <div ref={moreBox} className="relative">
+                <button className="btn-ghost !px-2.5" onClick={() => { setMoreOpen((o) => !o); setConfirm(null); }} aria-label="More" title="More">
+                  <MoreHorizontal size={15} />
+                </button>
+                {moreOpen && (
+                  <div className="card !bg-panel absolute right-0 top-full z-50 mt-2 w-64 p-1.5 shadow-float">
+                    {confirm ? (
+                      <div className="p-2">
+                        <p className="text-sm font-medium">{confirm === "page" ? `Delete page ${page.index + 1}?` : `Delete "${book.title}"?`}</p>
+                        <p className="mt-1 text-xs text-muted">{confirm === "page" ? "Its words, picture and narration go. The pages after it move up." : "The whole book goes, with its pictures and narration."} This cannot be undone.</p>
+                        <div className="mt-3 flex gap-2">
+                          <button className="flex-1 rounded-tight bg-ember px-3 py-1.5 text-sm font-medium text-white" onClick={confirm === "page" ? deletePage : deleteBook}>
+                            Delete
+                          </button>
+                          <button className="btn-ghost flex-1 justify-center !py-1.5 text-sm" onClick={() => setConfirm(null)}>
+                            Keep
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <button className="flex w-full items-center gap-3 rounded-tight px-3 py-2.5 text-left text-sm transition hover:bg-ink/[0.07] disabled:opacity-40" onClick={() => setConfirm("page")} disabled={count <= 1}>
+                          <Trash2 size={15} className="text-muted" /> Delete this page
+                        </button>
+                        <button className="flex w-full items-center gap-3 rounded-tight px-3 py-2.5 text-left text-sm text-ember transition hover:bg-ember/10" onClick={() => setConfirm("book")}>
+                          <Trash2 size={15} /> Delete book
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <button className="btn-ghost !px-2.5" onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen (F)" : "Full screen (F)"}>
+              {full ? <Minimize size={15} /> : <Maximize size={15} />}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className={full ? "" : "mt-5 grid grid-cols-1 gap-6 lg:grid-cols-[264px_minmax(0,1fr)]"}>
+        {/* contents, down the side */}
+        {!full && (
+          <aside className="order-last self-start lg:sticky lg:top-24 lg:order-none">
+            <ContentsPanel book={book} index={safeIndex} onGo={go} playing={playing} />
+          </aside>
         )}
 
-        <div className="flex items-center gap-1">
-          <button className="btn-primary !px-4" onClick={togglePlay} aria-label={playing ? "Pause narration" : "Play narration"}>
-            {audioLoading ? <Loader2 size={15} className="animate-spin" /> : playing ? <Pause size={15} /> : <Play size={15} />}
-            {playing ? "Pause" : "Listen"}
-          </button>
-          <MusicControl music={music} />
-          <TextMenu prefs={prefs} update={updatePrefs} paceLabel={paceFor(page.text).label} />
-          {!readOnly && (
-            <DownloadMenu
-              bookId={book.id}
-              title={book.title}
-              video={book.export_video}
-              onVideoStarted={() => setBook({ ...book, export_video: { status: "pending", url: null, progress: 0 } })}
-            />
-          )}
-          {!readOnly && (
-            <Link to="/voice" className="btn-ghost !px-2.5" aria-label="Voice settings" title="Voice settings">
-              <Settings2 size={15} />
-            </Link>
-          )}
-          {!readOnly && (
-            <div className="relative">
-              <button className="btn-ghost !px-2.5" onClick={() => setShareOpen((o) => !o)} aria-label="Share" title="Share">
-                <Share2 size={15} />
-              </button>
-              {shareOpen && (
-                <ShareMenu
-                  bookId={book.id}
-                  title={book.title}
-                  token={book.share_token ?? null}
-                  onToken={(share_token) => setBook({ ...book, share_token })}
-                  onClose={() => setShareOpen(false)}
-                />
-              )}
+        <main className="min-w-0 space-y-5">
+          {notice && (
+            <div className="notice">
+              <span>{notice.message}</span>
+              {notice.upgrade && <UpgradeButton />}
             </div>
           )}
-          <button className="btn-ghost !px-2.5" onClick={toggleFull} aria-label={full ? "Exit full screen" : "Full screen"} title={full ? "Exit full screen (F)" : "Full screen (F)"}>
-            {full ? <Minimize size={15} /> : <Maximize size={15} />}
-          </button>
-        </div>
-      </div>
 
-      {audioError && (
-        <div className="notice mt-4">
-          <span>{audioError.message}</span>
-          {audioError.upgrade && <UpgradeButton />}
-        </div>
-      )}
+          {/* the open book, resting on the table */}
+          <div className="relative [perspective:2200px]">
+            <div className="pointer-events-none absolute inset-x-[6%] -bottom-6 h-16 rounded-[50%] bg-black/50 blur-2xl" />
+            <div
+              className="relative overflow-hidden rounded-minimal shadow-float ring-1 ring-black/10"
+              style={{ boxShadow: "var(--shadow-float), 0 0 0 6px rgb(var(--canvas-2)), 0 0 0 7px rgb(var(--line)/.15)" }}
+            >
+              <PageTurner index={safeIndex} render={renderSpread} />
+            </div>
 
-      {artError && (
-        <div className="notice mt-4">
-          <span>{artError.message}</span>
-          {artError.upgrade && <UpgradeButton />}
-        </div>
-      )}
+            {/* the end of the book: the next one is ready */}
+            {upNext !== null && nextBook && (
+              <div className="card !bg-panel rise absolute bottom-6 left-1/2 z-50 flex w-[min(92%,440px)] -translate-x-1/2 items-center gap-4 p-3 shadow-float">
+                {nextBook.cover && <img src={nextBook.cover} alt="" className="h-16 w-12 shrink-0 rounded-[3px] object-cover" />}
+                <div className="min-w-0 flex-1">
+                  <p className="eyebrow">Up next in {upNext}s</p>
+                  <p className="truncate font-medium">{nextBook.title}</p>
+                  <span className="mt-2 block h-1 overflow-hidden rounded-full bg-ink/10">
+                    <span className="block h-full bg-sun transition-[width] duration-1000 ease-linear" style={{ width: `${((UP_NEXT_SECS - upNext + 1) / UP_NEXT_SECS) * 100}%` }} />
+                  </span>
+                </div>
+                <button className="btn-primary !px-3" onClick={goNextBook}>
+                  <SkipForward size={14} /> Play
+                </button>
+                <button className="btn-ghost !px-2" onClick={() => setUpNext(null)} aria-label="Stay on this book">
+                  <X size={15} />
+                </button>
+              </div>
+            )}
+          </div>
 
-      {/* the open book, resting on the table */}
-      <div className="relative mt-8 [perspective:2200px]">
-        {/* contact shadow under the book */}
-        <div className="pointer-events-none absolute inset-x-[6%] -bottom-6 h-16 rounded-[50%] bg-black/50 blur-2xl" />
-        <div
-          className="relative overflow-hidden rounded-minimal shadow-float ring-1 ring-black/10"
-          style={{ boxShadow: "var(--shadow-float), 0 0 0 6px rgb(var(--canvas-2)), 0 0 0 7px rgb(var(--line)/.15)" }}
-        >
-          <PageTurner index={safeIndex} render={renderSpread} />
-        </div>
-      </div>
+          {(() => {
+            // tucked away only while it plays, so a paused reader never loses the play button
+            const tucked = full && idle && playing && !overControls;
+            return (
+              // above the panels below, so the music dropdowns open over them
+              <div className="relative z-30">
+                <div
+                  onMouseEnter={() => setOverControls(true)}
+                  onMouseLeave={() => setOverControls(false)}
+                  aria-hidden={tucked || undefined}
+                  className={`space-y-2 pt-3 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    tucked ? "pointer-events-none translate-y-6 opacity-0" : "translate-y-0 opacity-100"
+                  }`}
+                >
+                  {player}
+                  <MusicBar music={music} />
+                </div>
+                {/* while tucked away: just a thin line of where the narrator is */}
+                {full && (
+                  <span className={`pointer-events-none absolute inset-x-0 top-3 h-0.5 overflow-hidden rounded-full bg-ink/10 transition-opacity duration-700 ${tucked ? "opacity-100" : "opacity-0"}`}>
+                    <span className="block h-full bg-sun/80 transition-[width] duration-300 ease-linear" style={{ width: showingTime ? `${(time.at / time.of) * 100}%` : "0%" }} />
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
-      {/* page controls */}
-      <div className="glass mt-10 flex items-center gap-4 rounded-minimal p-2 shadow-depth">
-        <button className="btn-outline" onClick={() => go(safeIndex - 1)} disabled={safeIndex === 0} aria-label="Previous page">
-          <ChevronLeft size={16} />
-        </button>
-        <input type="range" min={0} max={count - 1} value={safeIndex} onChange={(e) => go(Number(e.target.value))} aria-label="Page" />
-        <span className="w-20 shrink-0 text-center font-mono text-xs text-muted">
-          {safeIndex + 1} / {count}
-        </span>
-        <button className="btn-outline" onClick={() => go(safeIndex + 1)} disabled={safeIndex >= count - 1} aria-label="Next page">
-          <ChevronRight size={16} />
-        </button>
+          {/* settings, below the book */}
+          {!full && (
+            <div className="grid gap-5 md:grid-cols-2">
+              <NarrationPanel
+                prefs={prefs}
+                update={updatePrefs}
+                paceLabel={paceFor(page.text).label}
+                narrator={fixedNarrator ? { name: fixedNarrator.name, tagline: fixedNarrator.tagline, portrait: fixedNarrator.portrait } : shared ? undefined : { name: narratorName, portrait: narratorPortrait }}
+                cast={!readOnly && voices ? cast : undefined}
+                mine={voices?.mine}
+                selectedVoice={voices?.selected_voice_id}
+                onPickVoice={!readOnly && voices ? pickVoice : undefined}
+                savingVoice={savingVoice}
+                sleep={sleep}
+                onSleep={setSleep}
+                sleepLeft={sleepLeft}
+              />
+              <TextPanel prefs={prefs} update={updatePrefs} />
+            </div>
+          )}
+        </main>
       </div>
     </div>
   );

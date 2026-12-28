@@ -78,21 +78,10 @@ export function SwirlSketch({ palette, seed }: { palette: string[]; seed: number
 
 export function PageArt({ page, palette, className = "" }: { page: BookPage; palette: string[]; className?: string }) {
   const [loaded, setLoaded] = useState(false);
-  const pending = page.image_status === "pending";
   return (
     <div className={`relative overflow-hidden bg-night ${className}`}>
       <div className={`absolute inset-0 transition-opacity duration-700 ${loaded ? "opacity-0" : "opacity-100"}`}>
         <SwirlSketch palette={palette} seed={page.index + 1} />
-        {pending && (
-          <>
-            <div className="absolute inset-0 overflow-hidden">
-              <div className="h-full w-1/3 animate-shimmer bg-gradient-to-r from-transparent via-[#fff3b0]/25 to-transparent" />
-            </div>
-            <span className="absolute bottom-3 left-3 rounded-full border border-white/15 bg-black/40 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#fbf3dc] backdrop-blur">
-              Painting...
-            </span>
-          </>
-        )}
       </div>
       {page.video_status === "ready" && page.video_url && (
         <video
@@ -104,11 +93,6 @@ export function PageArt({ page, palette, className = "" }: { page: BookPage; pal
           playsInline
           className="absolute inset-0 z-10 h-full w-full animate-fade-in object-cover"
         />
-      )}
-      {page.video_status === "pending" && (
-        <span className="absolute bottom-3 left-3 z-10 rounded-full border border-white/15 bg-black/50 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[#fbf3dc] backdrop-blur">
-          Animating... (a minute or two)
-        </span>
       )}
       {page.image_url && (
         <img

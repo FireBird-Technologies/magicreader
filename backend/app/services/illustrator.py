@@ -84,6 +84,35 @@ async def _generate_image(client: httpx.AsyncClient, prompt: str, art_style: str
     return _store(IMAGE_DIR, data, mime), generation_id
 
 
+def _declined(exc: Exception) -> bool:
+    """The image or video service refused the prompt on content grounds (nothing is charged)."""
+    return isinstance(exc, el.ElevenLabsError) and "moderat" in exc.detail.lower()
+
+
+async def _paint(client: httpx.AsyncClient, page_id: int, prompt: str, art_style: str, chapter_title: str) -> None:
+    """Paint one page. A scene the service declines is retried once, told more gently;
+    if that is declined too, the page keeps its painted backdrop (status "moderated")."""
+    try:
+        url, generation_id = await _generate_image(client, prompt, art_style)
+    except Exception as exc:
+        if not _declined(exc):
+            raise
+        log.warning("page %s: scene declined by the image service, trying a gentler version", page_id)
+        gentle = await asyncio.to_thread(llm.gentle_scene, prompt, chapter_title)
+        try:
+            url, generation_id = await _generate_image(client, gentle, art_style)
+        except Exception as again:
+            if not _declined(again):
+                raise
+            log.warning("page %s: gentler scene declined too; keeping the backdrop", page_id)
+            _save_page(page_id, image_status="moderated")
+            return
+        prompt = gentle
+    # a new picture makes any old animation stale
+    _save_page(page_id, image_url=url, image_status="ready", image_generation_id=generation_id,
+               scene_prompt=prompt, video_url=None, video_status="none")
+
+
 def _save_page(page_id: int, **fields) -> None:
     with SessionLocal() as db:
         page = db.get(Page, page_id)
@@ -93,7 +122,13 @@ def _save_page(page_id: int, **fields) -> None:
             db.commit()
 
 
-def _save_book(book_id: str, **fields) -> None:
+def _status(page_id: int) -> str | None:
+    with SessionLocal() as db:
+        page = db.get(Page, page_id)
+        return page.image_status if page else None
+
+
+def _save_book(book_id: int, **fields) -> None:
     with SessionLocal() as db:
         book = db.get(Book, book_id)
         if book:
@@ -102,7 +137,7 @@ def _save_book(book_id: str, **fields) -> None:
             db.commit()
 
 
-async def compose_book_music(book_id: str, prompt: str) -> None:
+async def compose_book_music(book_id: int, prompt: str) -> None:
     """An instrumental theme for the book, looped under the narration in the reader."""
     try:
         data = await el.compose_music(prompt, settings.music_length_secs * 1000)
@@ -112,7 +147,7 @@ async def compose_book_music(book_id: str, prompt: str) -> None:
         _save_book(book_id, music_status="failed")
 
 
-async def illustrate_book(book_id: str) -> None:
+async def illustrate_book(book_id: int) -> None:
     with SessionLocal() as db:
         book = db.get(Book, book_id)
         if not book:
@@ -124,20 +159,31 @@ async def illustrate_book(book_id: str) -> None:
         # Some pages become moving paintings at random (paid plan, ElevenLabs configured).
         video_share = settings.video_page_share if owner and has_paid_plan(owner) and settings.elevenlabs_api_key else 0.0
 
-    try:
-        opening = "\n\n".join(text for _, _, _, text in pages[:6])
-        style = await asyncio.to_thread(llm.design_style, title, chapter_titles, opening)
-        with SessionLocal() as db:
-            book = db.get(Book, book_id)
-            book.art_style = style["art_style"]
-            book.recurring_elements = style["recurring_elements"]
-            book.palette = style["palette"]
-            book.theme = style.get("theme", "")
-            book.music_prompt = style.get("music_prompt", "")
-            db.commit()
-    except Exception:
-        log.exception("style design failed for %s", book_id)
-        style = llm.guess_style(title, chapter_titles, "")
+        # a look chosen during setup is kept as it is
+        chosen = {"art_style": book.art_style, "recurring_elements": book.recurring_elements, "story": book.story,
+                  "palette": book.palette, "theme": book.theme, "music_prompt": book.music_prompt} if book.art_style else None
+
+    # the story, a chapter at a time: what every scene is written against
+    sections = llm.chapter_sections([(title_, text) for _, _, title_, text in pages])
+    chapter_text = {t: llm.digest([(t, x)], budget=5000) for t, x in sections}
+
+    if chosen:
+        style = chosen
+    else:
+        try:
+            style = await asyncio.to_thread(llm.design_style, title, chapter_titles, llm.digest(sections))
+            with SessionLocal() as db:
+                book = db.get(Book, book_id)
+                book.art_style = style["art_style"]
+                book.recurring_elements = style["recurring_elements"]
+                book.story = style.get("story", "")
+                book.palette = style["palette"]
+                book.theme = style.get("theme", "")
+                book.music_prompt = style.get("music_prompt", "")
+                db.commit()
+        except Exception:
+            log.exception("style design failed for %s", book_id)
+            style = llm.guess_style(title, chapter_titles, "")
 
     # The book's music theme is composed alongside the illustrations.
     if settings.book_music and settings.elevenlabs_api_key and style.get("music_prompt"):
@@ -159,16 +205,14 @@ async def illustrate_book(book_id: str) -> None:
 
     async with httpx.AsyncClient() as client:
 
-        async def render(page_id: int, prompt: str) -> None:
+        async def render(page_id: int, prompt: str, chapter_title: str) -> None:
             if not enabled:
                 _save_page(page_id, image_status="skipped")
                 return
             async with image_gate:
                 try:
-                    url, generation_id = await _generate_image(client, prompt, style["art_style"])
-                    _save_page(page_id, image_url=url, image_status="ready",
-                               image_generation_id=generation_id)
-                    if random.random() < video_share:
+                    await _paint(client, page_id, prompt, style["art_style"], chapter_title)
+                    if random.random() < video_share and _status(page_id) == "ready":
                         _save_page(page_id, video_status="pending")
                         task = asyncio.create_task(animate_page(page_id))
                         _video_tasks.add(task)
@@ -177,27 +221,45 @@ async def illustrate_book(book_id: str) -> None:
                     log.exception("image failed for page %s", page_id)
                     _save_page(page_id, image_status="failed")
 
-        async def run_batch(batch: list[tuple[int, int, str, str]]) -> None:
+        paintings: list[asyncio.Task] = []
+
+        async def run_batch(batch: list[tuple[int, int, str, str]], previous: str) -> list[str]:
+            chapter_title = batch[0][2]
             async with llm_gate:
                 try:
                     scenes = await asyncio.to_thread(
                         llm.write_scenes,
                         style["art_style"],
-                        style["recurring_elements"],
-                        batch[0][2],
+                        style.get("recurring_elements", ""),
+                        chapter_title,
                         [text for _, _, _, text in batch],
+                        style.get("story", ""),
+                        chapter_text.get(chapter_title, ""),
+                        previous,
                     )
                 except Exception:
                     log.exception("scene writing failed for book %s", book_id)
                     scenes = []
             # Never leave a page without a prompt, or it would show as pending forever.
             scenes = list(scenes)[: len(batch)]
-            scenes += [f"{batch[0][2]}: {text[:220]}" for _, _, _, text in batch[len(scenes):]]
+            scenes += [f"{chapter_title}: {text[:220]}" for _, _, _, text in batch[len(scenes):]]
             for (page_id, *_), scene in zip(batch, scenes):
                 _save_page(page_id, scene_prompt=scene)
-            await asyncio.gather(*(render(pid, scene) for (pid, *_), scene in zip(batch, scenes)))
+            # painting starts at once, while the next batch of the chapter is being written
+            paintings.extend(asyncio.create_task(render(pid, scene, chapter_title)) for (pid, *_), scene in zip(batch, scenes))
+            return scenes
 
-        await asyncio.gather(*(run_batch(b) for b in batches))
+        async def run_chapter(chapter_batches: list[list[tuple[int, int, str, str]]]) -> None:
+            # in order, each batch picking up from the last picture before it
+            previous = ""
+            for batch in chapter_batches:
+                previous = (await run_batch(batch, previous))[-1]
+
+        by_chapter: dict[int, list[list[tuple[int, int, str, str]]]] = {}
+        for b in batches:
+            by_chapter.setdefault(b[0][1], []).append(b)
+        await asyncio.gather(*(run_chapter(cb) for cb in by_chapter.values()))
+        await asyncio.gather(*paintings)
 
     with SessionLocal() as db:
         book = db.get(Book, book_id)
@@ -211,16 +273,13 @@ async def regenerate_page(page_id: int) -> None:
         page = db.get(Page, page_id)
         if not page:
             return
-        prompt, art_style = page.scene_prompt or page.text[:300], page.book.art_style
+        prompt, art_style, chapter = page.scene_prompt or page.text[:300], page.book.art_style, page.chapter_title
     if not images_enabled():
         return
     _save_page(page_id, image_status="pending")
     async with httpx.AsyncClient() as client:
         try:
-            url, generation_id = await _generate_image(client, prompt, art_style or "storybook illustration")
-            # A new picture makes the old animation stale.
-            _save_page(page_id, image_url=url, image_status="ready", image_generation_id=generation_id,
-                       video_url=None, video_status="none")
+            await _paint(client, page_id, prompt, art_style or "storybook illustration", chapter)
         except Exception:
             log.exception("image regenerate failed for page %s", page_id)
             _save_page(page_id, image_status="failed")
@@ -250,6 +309,11 @@ async def animate_page(page_id: int) -> None:
         try:
             data = await el.generate_video(client, motion, start_frame)
             _save_page(page_id, video_url=await storage.save_video(data), video_status="ready")
-        except Exception:
+        except Exception as exc:
+            if _declined(exc):
+                # the page simply stays a still painting
+                log.warning("page %s: animation declined by the video service", page_id)
+                _save_page(page_id, video_status="none")
+                return
             log.exception("video failed for page %s", page_id)
             _save_page(page_id, video_status="failed")

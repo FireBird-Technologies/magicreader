@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -56,6 +59,15 @@ def _allowed_voice_ids(db: Session, user: User, premade: list[dict]) -> set[str]
     return mine | HOUSE_IDS | {v["voice_id"] for v in premade}
 
 
+_PORTRAITS = Path(__file__).resolve().parents[1] / "library_portraits.json"
+
+
+def with_portraits(premade: list[dict]) -> list[dict]:
+    """Library voices with the character portraits painted by scripts/make_library_portraits.py."""
+    portraits = json.loads(_PORTRAITS.read_text(encoding="utf-8")) if _PORTRAITS.exists() else {}
+    return [{**v, "portrait": portraits.get(v["voice_id"])} for v in premade]
+
+
 def house_out() -> list[dict]:
     keys = ("voice_id", "slug", "name", "tagline", "preview_url", "portrait", "persona", "traits", "best_for")
     return [{k: n.get(k) for k in keys} for n in HOUSE]
@@ -81,7 +93,7 @@ async def list_voices(user: User = Depends(get_current_user), db: Session = Depe
         "full_settings": el.tts_supports_full_settings(),
         "settings": {**DEFAULT_VOICE_SETTINGS, **(user.voice_settings or {})},
         "house": house_out(),
-        "premade": premade,
+        "premade": with_portraits(premade),
         "mine": [{"voice_id": v.voice_id, "name": v.name, "kind": v.kind} for v in mine],
     }
 

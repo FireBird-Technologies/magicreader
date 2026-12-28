@@ -24,7 +24,9 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     let message = res.statusText;
     try {
       const body = await res.json();
-      message = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      const d = body.detail;
+      // a validation error is a list: show its first sentence, not the JSON
+      message = typeof d === "string" ? d : Array.isArray(d) && d[0]?.msg ? String(d[0].msg).replace(/^Value error, /, "") : JSON.stringify(d);
     } catch {
       /* not JSON */
     }
@@ -56,10 +58,11 @@ export type User = {
   name: string;
   picture: string;
   is_pro: boolean;
+  auth_provider?: "google" | "email";
+  limits: { free_book_limit: number; free_pages: number; max_pages: number; plan_price: number; plan_once: boolean };
   testing: boolean;
   survey_done: boolean;
   voice: { voice_id: string; name: string; model: string };
-  limits: { free_book_limit: number; free_audio_pages: number };
 };
 
 export type BookPage = {
@@ -68,16 +71,16 @@ export type BookPage = {
   chapter_title: string;
   text: string;
   image_url: string | null;
-  image_status: "pending" | "ready" | "failed" | "skipped";
+  image_status: "pending" | "ready" | "failed" | "skipped" | "moderated";
   scene_prompt: string;
   video_url: string | null;
   video_status: "none" | "pending" | "ready" | "failed";
 };
 
 export type BookSummary = {
-  id: string;
+  id: number;
   title: string;
-  status: "illustrating" | "ready" | "failed";
+  status: "draft" | "illustrating" | "ready" | "failed";
   palette: string[];
   art_style: string;
   chapters: string[];
@@ -96,6 +99,10 @@ export type Book = BookSummary & {
   export_video?: { status: "none" | "pending" | "ready" | "failed"; url: string | null; progress: number };
 };
 
+export type Look = { id: string; name: string; hint: string; art_style: string; palette: string[]; image?: string };
+export type LookOptions = { suggested: { theme: string; art_style: string; palette: string[] }; presets: Look[] };
+export type UploadNotes = { max_pages: number; pdf_pages?: number; pdf_pages_without_text?: number };
+
 export type VoiceSettings = {
   stability: number;
   similarity_boost: number;
@@ -104,7 +111,7 @@ export type VoiceSettings = {
   use_speaker_boost: boolean;
 };
 
-export type PremadeVoice = { voice_id: string; name: string; preview_url: string | null; description: string };
+export type PremadeVoice = { voice_id: string; name: string; preview_url: string | null; description: string; portrait?: string | null };
 export type HouseVoice = {
   slug?: string;
   voice_id: string;

@@ -23,7 +23,7 @@ export const featuredBySlug = (slug: string) => FEATURED.find((b) => b.slug === 
 export function toBook(b: FeaturedBook): Book {
   const chapters = [...new Set(b.pages.map((p) => p.chapter))];
   return {
-    id: b.slug,
+    id: 0, // read-only and never sent to the API; the slug identifies it
     title: b.title,
     status: "ready",
     palette: [],

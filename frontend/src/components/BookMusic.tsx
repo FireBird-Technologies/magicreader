@@ -1,26 +1,52 @@
-import { Music, VolumeX } from "lucide-react";
+import { Check, ChevronDown, Music, Volume1, Volume2, VolumeX } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 const PREF = "magicreader_music";
+const VOLUME = "magicreader_music_volume";
+const TRACK = (key: string) => `magicreader_music_track_${key}`;
 
-/** The music always sits at 30% of the narrator's volume (the voice plays at full). */
-export const MUSIC_LEVEL = 0.3;
+/** Music starts quietly, at 15% of the narrator's volume (the voice always plays at full). */
+export const MUSIC_LEVEL = 0.15;
+
+export type MusicTrack = { id: string; name: string; mood: string; url: string };
+
+/** Themes anyone can pick for any book, besides the book's own composed theme. */
+export const MUSIC_TRACKS: MusicTrack[] = [
+  { id: "starlit", name: "Starlit hush", mood: "Celesta and harp, dreamy", url: "/showcase/music.mp3" },
+  { id: "sunlit", name: "Sunlit morning", mood: "Guitar and piano, hopeful", url: "/featured/sunflowers-for-theo/music.mp3" },
+  { id: "midnight", name: "Midnight road", mood: "Muted trumpet, brushed drums", url: "/featured/the-cypress-road/music.mp3" },
+  { id: "storm", name: "Storm in the wheat", mood: "Fiddle and accordion, playful", url: "/featured/wheat-and-wind/music.mp3" },
+];
 
 /**
- * A book's music theme, looping under the narration at MUSIC_LEVEL. On by default;
- * the choice is remembered. Browsers only allow sound after a click, so it starts with
- * the first Listen (or a press of the music button).
+ * Music under the narration. The book's own theme plays by default, or one of
+ * MUSIC_TRACKS (the choice is kept per book). The volume is a share of the voice's
+ * volume, 30% to start. Browsers only allow sound after a click, so it starts with the
+ * first Listen or a press of a music control.
  */
-export function useBookMusic(url: string | null | undefined, narrating: boolean) {
+export function useBookMusic(bookUrl: string | null | undefined, narrating: boolean, key = "default", bookPending = false, autoplay = false) {
   const [on, setOn] = useState(() => localStorage.getItem(PREF) !== "off");
-  const [started, setStarted] = useState(false);
+  const [volume, setVolumeState] = useState(() => {
+    const v = Number(localStorage.getItem(VOLUME));
+    return localStorage.getItem(VOLUME) !== null && v >= 0 && v <= 1 ? v : MUSIC_LEVEL;
+  });
+  const [track, setTrackState] = useState<string>(() => localStorage.getItem(TRACK(key)) ?? "book");
+  const [started, setStarted] = useState(autoplay);
   const el = useRef<HTMLAudioElement | null>(null);
+  const target = useRef(volume);
+  target.current = volume;
+
+  // "book" falls back to the first theme when a book has no music of its own (and none coming)
+  const chosen = track === "book" && !bookUrl && !bookPending ? MUSIC_TRACKS[0].id : track;
+  const url = chosen === "book" ? bookUrl ?? null : MUSIC_TRACKS.find((t) => t.id === chosen)?.url ?? null;
 
   useEffect(() => {
     if (!url) return;
     const a = new Audio(url);
     a.loop = true;
     a.volume = 0;
+    a.preload = "auto";
     el.current = a;
     return () => {
       a.pause();
@@ -28,7 +54,6 @@ export function useBookMusic(url: string | null | undefined, narrating: boolean)
     };
   }, [url]);
 
-  // narration counts as the click that lets music start
   useEffect(() => {
     if (narrating) setStarted(true);
   }, [narrating]);
@@ -37,16 +62,23 @@ export function useBookMusic(url: string | null | undefined, narrating: boolean)
     const a = el.current;
     if (!a) return;
     if (!on || !started) return void a.pause();
-    a.play().catch(() => {});
-    // fade in to the fixed level
+    // browsers may hold sound back until the first click or key press: start then
+    const retry = () => a.play().catch(() => {});
+    a.play().catch(() => {
+      window.addEventListener("pointerdown", retry, { once: true });
+      window.addEventListener("keydown", retry, { once: true });
+    });
+    // ease toward the chosen level, and keep following the slider
     const step = setInterval(() => {
-      const d = MUSIC_LEVEL - a.volume;
-      if (Math.abs(d) < 0.01) {
-        a.volume = MUSIC_LEVEL;
-        clearInterval(step);
-      } else a.volume = Math.min(1, Math.max(0, a.volume + d * 0.2));
-    }, 60);
-    return () => clearInterval(step);
+      const d = target.current - a.volume;
+      // a slow swell in, so it never arrives loudly
+      a.volume = Math.abs(d) < 0.005 ? target.current : Math.min(1, Math.max(0, a.volume + Math.sign(d) * Math.min(Math.abs(d), 0.004)));
+    }, 50);
+    return () => {
+      clearInterval(step);
+      window.removeEventListener("pointerdown", retry);
+      window.removeEventListener("keydown", retry);
+    };
   }, [on, started, url]);
 
   const toggle = () => {
@@ -56,20 +88,171 @@ export function useBookMusic(url: string | null | undefined, narrating: boolean)
       return !v;
     });
   };
-  return { available: !!url, on: on && started, enabled: on, toggle };
+  const setVolume = (v: number) => {
+    setStarted(true);
+    localStorage.setItem(VOLUME, String(v));
+    setVolumeState(v);
+  };
+  const setTrack = (id: string) => {
+    setStarted(true);
+    if (!on) {
+      setOn(true);
+      localStorage.setItem(PREF, "on");
+    }
+    localStorage.setItem(TRACK(key), id);
+    setTrackState(id);
+  };
+
+  return {
+    available: !!url || bookPending,
+    on: on && started && !!url,
+    enabled: on,
+    toggle,
+    volume,
+    setVolume,
+    track: chosen,
+    setTrack,
+    hasBookTheme: !!bookUrl,
+    bookPending,
+  };
 }
 
-/** Toolbar control: turns the music theme on or off. */
-export function MusicControl({ music }: { music: ReturnType<typeof useBookMusic> }) {
+export type BookMusicState = ReturnType<typeof useBookMusic>;
+
+/** A compact control: turns the music on or off. */
+export function MusicControl({ music }: { music: BookMusicState }) {
   if (!music.available) return null;
   return (
     <button
       className={`btn-ghost !px-2.5 ${music.on ? "text-sun" : ""}`}
       onClick={music.toggle}
-      aria-label={music.enabled ? "Turn the music theme off" : "Turn the music theme on"}
-      title={music.enabled ? "Music theme on (30% of the voice)" : "Music theme off"}
+      aria-label={music.enabled ? "Turn the music off" : "Turn the music on"}
+      title={music.enabled ? `Music on (${Math.round(music.volume * 100)}% of the voice)` : "Music off"}
     >
-      {music.enabled ? <Music size={15} className={music.on ? "animate-pulse" : ""} /> : <VolumeX size={15} />}
+      {music.enabled ? <Music size={15} /> : <VolumeX size={15} />}
     </button>
+  );
+}
+
+/** A small dropdown that closes on an outside click or Escape. */
+function Dropdown({ label, children, width = "w-64", disabled }: { label: ReactNode; children: (close: () => void) => ReactNode; width?: string; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <button
+        className={`flex items-center gap-2 rounded-tight border px-3 py-1.5 text-sm transition ${open ? "border-sun bg-sun/10" : "border-line/20 hover:border-sun/50"} disabled:opacity-50`}
+        onClick={() => setOpen((o) => !o)}
+        disabled={disabled}
+        aria-expanded={open}
+      >
+        {label}
+        <ChevronDown size={13} className={`text-muted transition ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className={`card !bg-panel absolute bottom-full left-0 z-50 mb-2 p-1.5 shadow-float sm:bottom-auto sm:top-full sm:mb-0 sm:mt-2 ${width}`}>{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
+
+/** The music bar under the narration player: pick the theme, set its volume, or turn it off. */
+export function MusicBar({ music }: { music: BookMusicState }) {
+  if (!music.available) return null;
+  const tracks = [
+    ...(music.hasBookTheme || music.bookPending ? [{ id: "book", name: "This book's theme", mood: music.bookPending ? "Being composed..." : "Composed for this book" }] : []),
+    ...MUSIC_TRACKS,
+  ];
+  const current = tracks.find((t) => t.id === music.track) ?? tracks[0];
+  const pct = Math.round(music.volume * 100);
+  const VolIcon = !music.enabled || pct === 0 ? VolumeX : pct < 40 ? Volume1 : Volume2;
+
+  return (
+    <div className="glass flex flex-wrap items-center gap-2 rounded-minimal px-2.5 py-2 shadow-depth">
+      <button
+        className={`flex h-9 w-9 items-center justify-center rounded-full transition ${music.on ? "bg-sun/15 text-sun" : "text-muted hover:text-ink"}`}
+        onClick={music.toggle}
+        aria-label={music.enabled ? "Turn the music off" : "Turn the music on"}
+        title={music.enabled ? "Music on" : "Music off"}
+      >
+        {music.enabled ? <Music size={16} className={music.on ? "animate-pulse" : ""} /> : <VolumeX size={16} />}
+      </button>
+      <span className="mr-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted">Music</span>
+
+      <Dropdown
+        label={
+          <span className="max-w-[12rem] truncate">
+            <span className="text-muted">Theme · </span>
+            {current?.name}
+          </span>
+        }
+      >
+        {(close) =>
+          tracks.map((t) => {
+            const sel = music.track === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => {
+                  music.setTrack(t.id);
+                  close();
+                }}
+                className={`flex w-full items-center gap-3 rounded-tight px-3 py-2 text-left transition ${sel ? "bg-sun/10" : "hover:bg-ink/[0.06]"}`}
+              >
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${sel ? "bg-sun text-night" : "bg-ink/10 text-muted"}`}>
+                  {sel ? <Check size={13} strokeWidth={3} /> : <Music size={13} />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{t.name}</span>
+                  <span className="block truncate text-[11px] text-muted">{t.mood}</span>
+                </span>
+              </button>
+            );
+          })
+        }
+      </Dropdown>
+
+      <Dropdown
+        width="w-72"
+        disabled={!music.enabled}
+        label={
+          <span className="flex items-center gap-1.5">
+            <VolIcon size={14} className="text-muted" />
+            {pct}%
+          </span>
+        }
+      >
+        {() => (
+          <div className="p-3">
+            <p className="mb-3 text-xs text-muted">Music volume, as a share of the narrator's voice</p>
+            <div className="flex items-center gap-3">
+              <VolumeX size={13} className="shrink-0 text-muted" />
+              <input type="range" min={0} max={100} value={pct} onChange={(e) => music.setVolume(Number(e.target.value) / 100)} aria-label="Music volume" />
+              <Volume2 size={13} className="shrink-0 text-muted" />
+            </div>
+            <div className="mt-3 flex gap-1.5">
+              {[5, 15, 30, 50].map((v) => (
+                <button
+                  key={v}
+                  onClick={() => music.setVolume(v / 100)}
+                  className={`flex-1 rounded-full border px-2 py-1 text-xs transition ${pct === v ? "border-sun bg-sun/15" : "border-line/20 hover:border-sun/50"}`}
+                >
+                  {v === 5 ? "Whisper" : v === 15 ? "Soft" : v === 30 ? "Present" : "Bold"}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </Dropdown>
+    </div>
   );
 }

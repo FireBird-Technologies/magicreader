@@ -5,6 +5,8 @@ type AuthState = {
   user: User | null;
   loading: boolean;
   loginWithGoogle: (credential: string) => Promise<void>;
+  /** After an email sign-in, sign-up or password reset */
+  setSession: (token: string, user: User) => void;
   logout: () => void;
   refresh: () => Promise<void>;
 };
@@ -40,13 +42,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(res.user);
   };
 
+  const setSession = (token: string, u: User) => {
+    tokenStore.set(token);
+    setUser(u);
+  };
+
   const logout = () => {
     tokenStore.clear();
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, loginWithGoogle, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, loginWithGoogle, setSession, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

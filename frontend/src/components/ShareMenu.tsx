@@ -1,21 +1,19 @@
-import { Check, Copy, Facebook, Link2, Mail, MessageCircle, Send, Twitter } from "lucide-react";
+import { Check, Copy, Link2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 
 /**
- * Share a book: turn on a public read-only link, then copy it or send it on.
+ * Share a book: turn on a public read-only link, then copy it.
  * Anyone with the link can read the book; they can listen only to pages the owner
  * has already narrated. Turning the link off makes the old URL stop working.
  */
 export function ShareMenu({
   bookId,
-  title,
   token,
   onToken,
   onClose,
 }: {
-  bookId: string;
-  title: string;
+  bookId: number;
   token: string | null;
   onToken: (token: string | null) => void;
   onClose: () => void;
@@ -25,7 +23,6 @@ export function ShareMenu({
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const url = token ? `${window.location.origin}/s/${token}` : "";
-  const text = `Read "${title}", an illustrated book on Magicreader`;
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && onClose();
@@ -59,16 +56,8 @@ export function ShareMenu({
     setTimeout(() => setCopied(false), 1800);
   };
 
-  const enc = encodeURIComponent;
-  const targets = [
-    { label: "X", icon: Twitter, href: `https://twitter.com/intent/tweet?text=${enc(text)}&url=${enc(url)}` },
-    { label: "WhatsApp", icon: MessageCircle, href: `https://wa.me/?text=${enc(`${text} ${url}`)}` },
-    { label: "Facebook", icon: Facebook, href: `https://www.facebook.com/sharer/sharer.php?u=${enc(url)}` },
-    { label: "Email", icon: Mail, href: `mailto:?subject=${enc(title)}&body=${enc(`${text}\n\n${url}`)}` },
-  ];
-
   return (
-    <div ref={box} className="card absolute right-0 top-full z-50 mt-2 w-80 space-y-4 p-4 shadow-float">
+    <div ref={box} className="card !bg-panel absolute right-0 top-full z-50 mt-2 w-80 space-y-4 p-4 shadow-float">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="font-semibold tracking-tight">Share this book</p>
@@ -98,25 +87,6 @@ export function ShareMenu({
               {copied ? "Copied" : "Copy"}
             </button>
           </div>
-          <div className="grid grid-cols-4 gap-2">
-            {targets.map(({ label, icon: Icon, href }) => (
-              <a
-                key={label}
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex flex-col items-center gap-1.5 rounded-tight border border-line/15 py-2.5 text-[11px] text-muted transition hover:border-sun/50 hover:text-ink"
-              >
-                <Icon size={16} />
-                {label}
-              </a>
-            ))}
-          </div>
-          {"share" in navigator && (
-            <button className="btn-outline w-full justify-center text-sm" onClick={() => navigator.share({ title, text, url }).catch(() => {})}>
-              <Send size={14} /> More ways to share
-            </button>
-          )}
           <p className="text-[11px] leading-relaxed text-muted">
             Readers can listen to pages you have already narrated. Turn the switch off to stop the link working.
           </p>

@@ -88,6 +88,38 @@ NARRATORS = [
             "before she said a word that this one would not end well."
         ),
     },
+    {
+        "slug": "grandmother",
+        "name": "Rosalind",
+        "tagline": "The fireside grandmother",
+        "description": (
+            "An elderly British woman in her late seventies with a rich, warm, mature voice and a "
+            "soft, slightly husky texture. Gentle, wise and quietly amused, speaking at an unhurried "
+            "pace with tender pauses, like a beloved grandmother reading by the fire on a winter "
+            "night. Clear, cultured diction. Perfect audio quality."
+        ),
+        "text": (
+            "Come closer, my dear, and pull the blanket up. This is a story I was told when I was "
+            "smaller than you, and I have kept it safe all these years. Now it is your turn to hear "
+            "it, and one day, perhaps, you will tell it too."
+        ),
+    },
+    {
+        "slug": "adventurer",
+        "name": "Wren",
+        "tagline": "The wide-eyed adventurer",
+        "description": (
+            "A young American woman in her early twenties with a bright, clear, lively voice. "
+            "Curious, warm and expressive, with natural energy and a hint of a smile, like an "
+            "enthusiastic young storyteller who can't wait to show you what happens next. Light, "
+            "youthful and friendly. Perfect audio quality."
+        ),
+        "text": (
+            "Okay, okay, you have to hear this part. So she opens the door, right, and there's this "
+            "whole other world on the other side. Like, glowing trees, a sky that's the wrong colour, "
+            "everything. And she just steps through. No map, no plan. Honestly? Same."
+        ),
+    },
 ]
 
 

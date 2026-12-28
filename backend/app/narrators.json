@@ -78,5 +78,45 @@
     ],
     "portrait_prompt": "Head-and-shoulders portrait of a world-weary middle-aged man in a fedora and trench coat with the collar turned up, rain falling under a glowing streetlamp, swirling night sky",
     "portrait": "/narrators/noir.jpg"
+  },
+  {
+    "voice_id": "IOElHz8i2FqYSrjnDU4z",
+    "slug": "grandmother",
+    "name": "Rosalind",
+    "tagline": "The fireside grandmother",
+    "preview_url": "/narrators/grandmother.mp3",
+    "persona": "Has kept a shelf of well-loved books by the fire for fifty winters and remembers exactly where every story pauses for breath. Warm, wise and quietly funny, she makes any page feel like it was saved just for you.",
+    "traits": [
+      "Mature",
+      "Warm",
+      "Gentle"
+    ],
+    "best_for": [
+      "Classics",
+      "Family sagas",
+      "Bedtime stories"
+    ],
+    "portrait_prompt": "Head-and-shoulders portrait of a kind elderly woman in her late seventies with silver hair in a loose bun, round spectacles and a knitted shawl, a soft knowing smile, holding an old leather book, warm firelight and swirling night sky behind her",
+    "portrait": "/narrators/grandmother.jpg"
+  },
+  {
+    "voice_id": "MXriS0UlZTue6LonXpj3",
+    "slug": "adventurer",
+    "name": "Wren",
+    "tagline": "The wide-eyed adventurer",
+    "preview_url": "/narrators/adventurer.mp3",
+    "persona": "Just back from somewhere with a backpack full of maps and a head full of questions. Bright, quick and endlessly curious, she reads like she's discovering every twist at the same moment you are.",
+    "traits": [
+      "Bright",
+      "Lively",
+      "Youthful"
+    ],
+    "best_for": [
+      "Young adult",
+      "Adventure",
+      "Romance"
+    ],
+    "portrait_prompt": "Head-and-shoulders portrait of a cheerful young woman in her early twenties with windswept auburn hair, freckles and a canvas jacket, a bright curious smile, hilltop at golden hour with swirling sky and distant mountains behind her",
+    "portrait": "/narrators/adventurer.jpg"
   }
 ]

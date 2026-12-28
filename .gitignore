@@ -8,4 +8,8 @@ __pycache__/
 **/.env.*
 !**/.env.example
 *.db
+# migration backups (bookreader.db.before-...), they hold real user data
+*.db.*
+*.sqlite
+*.sqlite3
 backend/media/

@@ -1,17 +1,41 @@
 import { useState } from "react";
 import { pickLayout, type Layout } from "../components/PageLayout";
 
-/** How the reader lays out text: chosen in the reader's "Aa" menu and remembered. */
+/** How the reader lays out text and reads aloud: chosen in the reader's panels and remembered. */
 export type LayoutPref = "auto" | "spread" | "panel" | "veil";
 export type ReaderPrefs = {
   layout: LayoutPref;
   size: "s" | "m" | "l";
   font: "sans" | "serif";
+  /** follow the tone of each page (slower when calm, faster in action) or keep one speed */
   pace: "tone" | "steady";
+  /** the base reading speed, multiplied by the tone when pace is "tone" */
+  speed: number;
+  /** carry on to the next page when one is finished */
+  autoTurn: boolean;
+  /** seconds of quiet between pages */
+  gap: number;
+  /** light up each word as it is read */
+  glow: boolean;
+  /** when a book ends, start the next one */
+  nextBook: boolean;
+  /** how solid the backing behind words laid over the picture is, 0.3 to 1 */
+  backdrop: number;
 };
 
 const KEY = "magicreader_text";
-const DEFAULTS: ReaderPrefs = { layout: "auto", size: "m", font: "sans", pace: "tone" };
+const DEFAULTS: ReaderPrefs = {
+  layout: "auto",
+  size: "m",
+  font: "sans",
+  pace: "tone",
+  speed: 1,
+  autoTurn: true,
+  gap: 0.6,
+  glow: true,
+  nextBook: true,
+  backdrop: 1,
+};
 
 export function useReaderPrefs() {
   const [prefs, setPrefs] = useState<ReaderPrefs>(() => {

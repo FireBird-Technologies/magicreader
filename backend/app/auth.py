@@ -12,6 +12,7 @@ from .models import User
 def issue_token(user: User) -> str:
     payload = {
         "sub": str(user.id),
+        "tv": user.token_version or 0,  # raised on a password reset, which ends older sessions
         "exp": datetime.now(timezone.utc) + timedelta(days=settings.jwt_ttl_days),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
@@ -28,6 +29,8 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = db.get(User, int(payload["sub"]))
     if not user:
         raise HTTPException(401, "Unknown user")
+    if payload.get("tv", 0) != (user.token_version or 0):
+        raise HTTPException(401, "Session expired")
     return user
 
 
@@ -38,5 +41,5 @@ def has_paid_plan(user: User) -> bool:
 
 def require_pro(user: User = Depends(get_current_user)) -> User:
     if not has_paid_plan(user):
-        raise HTTPException(402, "This feature is part of the paid package")
+        raise HTTPException(402, "This is part of Magicreader Unlimited")
     return user

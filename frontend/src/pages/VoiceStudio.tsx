@@ -1,7 +1,7 @@
-import { Check, Loader2, Lock, Mic, Pause, Play, Trash2, Upload, Wand2 } from "lucide-react";
+import { Check, Lock, Mic, Pause, Play, Search, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { UpgradeButton } from "../components/Shell";
-import { api, type MyVoice, type VoiceLibrary, type VoiceSettings } from "../lib/api";
+import { api, type MyVoice, type PremadeVoice, type VoiceLibrary, type VoiceSettings } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { NarratorCard } from "../components/NarratorCard";
 
@@ -78,7 +78,7 @@ export default function VoiceStudio() {
 
       {error && <p className="mt-6 text-sm text-ember">{error}</p>}
       <div className="mt-8">
-        {tab === "library" && (lib ? <LibraryTab lib={lib} reload={load} /> : !error && <Loader2 className="animate-spin text-sun" />)}
+        {tab === "library" && (lib ? <LibraryTab lib={lib} reload={load} onCreate={setTab} /> : !error && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <div key={i} className="placeholder aspect-[4/3]" />)}</div>)}
         {tab === "clone" && <CloneTab onCreated={() => { load(); setTab("library"); }} />}
         {tab === "design" && <DesignTab onCreated={() => { load(); setTab("library"); }} />}
       </div>
@@ -95,7 +95,7 @@ const SLIDERS: { key: keyof VoiceSettings; label: string; hint: string; min: num
   { key: "speed", label: "Speed", hint: "Narration pace", min: 0.7, max: 1.2, step: 0.01 },
 ];
 
-function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) {
+function LibraryTab({ lib, reload, onCreate }: { lib: VoiceLibrary; reload: () => void; onCreate: (tab: Tab) => void }) {
   const { refresh } = useAuth();
   const [selected, setSelected] = useState(lib.selected_voice_id);
   const [settings, setSettings] = useState<VoiceSettings>(lib.settings);
@@ -103,7 +103,10 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
   const [saving, setSaving] = useState<"idle" | "saving" | "saved">("idle");
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
   const { play, playingKey } = usePlayer();
+  const q = query.trim().toLowerCase();
+  const library = lib.premade.filter((v) => !q || `${v.name} ${v.description}`.toLowerCase().includes(q));
 
   const dirty = selected !== lib.selected_voice_id || JSON.stringify(settings) !== JSON.stringify(lib.settings);
 
@@ -205,7 +208,7 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
         {lib.house.length > 0 && (
           <section>
             <h2 className="label">The cast</h2>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {lib.house.map((v) => (
                 <NarratorCard key={v.voice_id} voice={v} compact selected={selected === v.voice_id} onSelect={() => setSelected(v.voice_id)} />
               ))}
@@ -213,12 +216,32 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
           </section>
         )}
         <section>
-          <h2 className="label">Library voices</h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {lib.premade.map((v) => (
-              <VoiceRow key={v.voice_id} id={v.voice_id} name={v.name} meta={v.description} previewUrl={v.preview_url} />
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="label !mb-0">Library voices · {lib.premade.length} characters</h2>
+            <label className="relative">
+              <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input
+                className="input !w-56 !py-1.5 !pl-8 text-sm"
+                placeholder="Search: british, female, calm..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {!q && <CreateTile onDesign={() => onCreate("design")} onClone={() => onCreate("clone")} />}
+            {library.map((v) => (
+              <LibraryCard
+                key={v.voice_id}
+                voice={v}
+                selected={selected === v.voice_id}
+                playing={playingKey === v.voice_id}
+                onSelect={() => setSelected(v.voice_id)}
+                onPlay={() => v.preview_url && play(v.voice_id, v.preview_url)}
+              />
             ))}
           </div>
+          {q && !library.length && <p className="mt-4 text-sm text-muted">No library voices match "{query}".</p>}
         </section>
       </div>
 
@@ -274,7 +297,7 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
         {error && <p className="text-sm text-ember">{error}</p>}
         <div className="flex gap-2">
           <button className="btn-outline flex-1" onClick={testVoice} disabled={previewing}>
-            {previewing ? <Loader2 size={14} className="animate-spin" /> : playingKey === "test" ? <Pause size={14} /> : <Play size={14} />}
+            {playingKey === "test" ? <Pause size={14} /> : <Play size={14} className={previewing ? "opacity-40" : ""} />}
             Test voice
           </button>
           <button className="btn-primary flex-1" onClick={save} disabled={!dirty || saving === "saving"}>
@@ -282,6 +305,81 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
           </button>
         </div>
       </aside>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ library cards
+
+/** The first tile in the library: make a narrator of your own. */
+function CreateTile({ onDesign, onClone }: { onDesign: () => void; onClone: () => void }) {
+  return (
+    <div className="flex aspect-[3/4] flex-col items-center justify-center gap-3 rounded-minimal border-2 border-dashed border-sun/50 bg-sun/[0.06] p-4 text-center transition hover:border-sun">
+      <span className="relative flex h-14 w-14 items-center justify-center rounded-full bg-sun text-night shadow-lift">
+        <Wand2 size={22} />
+        <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-night text-sun ring-2 ring-canvas">
+          <Mic size={12} />
+        </span>
+      </span>
+      <p className="text-sm font-semibold leading-tight">Create your own narrator</p>
+      <p className="text-[11px] leading-snug text-muted">Describe a voice, or clone yourself to read your books.</p>
+      <div className="flex w-full flex-col gap-1.5">
+        <button className="btn-primary !py-1.5 text-xs" onClick={onDesign}>
+          <Sparkles size={12} /> Design a voice
+        </button>
+        <button className="btn-outline !py-1.5 text-xs" onClick={onClone}>
+          <Mic size={12} /> Clone yourself
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** A library voice as a character: portrait, name, what they sound like. */
+function LibraryCard({ voice, selected, playing, onSelect, onPlay }: { voice: PremadeVoice; selected: boolean; playing: boolean; onSelect: () => void; onPlay: () => void }) {
+  const [name, tagline] = voice.name.split(" - ");
+  const tags = voice.description.split(", ").filter((t) => t && t !== "en").slice(0, 3);
+  return (
+    <div
+      onClick={onSelect}
+      className={`group relative aspect-[3/4] cursor-pointer overflow-hidden rounded-minimal border transition duration-300 ${
+        selected ? "border-sun ring-2 ring-sun/60 -translate-y-0.5 shadow-lift" : "border-line/15 hover:-translate-y-0.5 hover:border-sun/50 hover:shadow-depth"
+      }`}
+    >
+      {voice.portrait ? (
+        <img src={voice.portrait} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105" />
+      ) : (
+        <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-cobalt/40 to-night text-4xl font-semibold text-sun/70">{name[0]}</span>
+      )}
+      <span className="absolute inset-0 bg-gradient-to-t from-night via-night/40 to-transparent" />
+      {voice.preview_url && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onPlay();
+          }}
+          className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-night/70 text-sun ring-1 ring-sun/40 backdrop-blur transition hover:scale-110"
+          aria-label={`Preview ${name}`}
+        >
+          {playing ? <Pause size={14} /> : <Play size={14} className="ml-0.5" />}
+        </button>
+      )}
+      {selected && (
+        <span className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-sun text-night">
+          <Check size={13} strokeWidth={3} />
+        </span>
+      )}
+      <span className="absolute inset-x-0 bottom-0 p-3 text-white">
+        <span className="block font-semibold tracking-tight">{name}</span>
+        {tagline && <span className="block truncate text-[11px] text-white/75">{tagline}</span>}
+        <span className="mt-1.5 flex flex-wrap gap-1">
+          {tags.map((t) => (
+            <span key={t} className="rounded-full bg-white/15 px-1.5 py-0.5 text-[9px] capitalize backdrop-blur">
+              {t.replace(/_/g, " ")}
+            </span>
+          ))}
+        </span>
+      </span>
     </div>
   );
 }
@@ -404,7 +502,7 @@ function CloneTab({ onCreated }: { onCreated: () => void }) {
         {error && <p className="text-sm text-ember">{error}</p>}
         <div>
           <button className="btn-primary" onClick={submit} disabled={busy || !name.trim() || !files.length || !consent}>
-            {busy ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />}
+            <Mic size={14} className={busy ? "opacity-40" : ""} />
             {busy ? "Cloning..." : "Clone voice"}
           </button>
         </div>
@@ -480,7 +578,7 @@ function DesignTab({ onCreated }: { onCreated: () => void }) {
         </div>
         <div>
           <button className="btn-primary" onClick={generate} disabled={busy !== "idle" || description.trim().length < 20}>
-            {busy === "generating" ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
+            <Wand2 size={14} className={busy === "generating" ? "opacity-40" : ""} />
             {busy === "generating" ? "Generating previews..." : "Generate previews"}
           </button>
         </div>

@@ -59,10 +59,23 @@ class Settings(BaseSettings):
     # TESTING=true: everyone is on the paid plan, no plan limits, no pricing or checkout.
     testing: bool = False
 
-    free_book_limit: int = 1
-    free_audio_pages: int = 5  # narrated pages per book on the free plan
     max_upload_mb: int = 20
     max_pages: int = 300
+    # Two plans. Free: one book of up to free_pages pages, painted and narrated in full.
+    # Paid: everything, at plan_price (set the same amount on the Stripe price).
+    # Product update emails (app/services/update_emails.py), sent through Resend.
+    # api_url is where the backend is reachable, for the unsubscribe link in each email.
+    resend_api_key: str = ""
+    update_email_from: str = ""  # e.g. "Magicreader <updates@your-domain.com>"
+    update_email_reply_to: str = ""
+    update_email_send_hour: int = 15  # UTC
+    # sign-up and password reset codes; empty uses update_email_from
+    auth_email_from: str = ""  # e.g. "Magicreader <no-reply@your-domain.com>"
+    api_url: str = "http://localhost:8000"
+
+    free_book_limit: int = 1
+    free_pages: int = 5
+    plan_price: int = 50  # US dollars
     words_per_page: int = 170
 
     media_dir: str = "media"

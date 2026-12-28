@@ -52,7 +52,7 @@ export default function Explore() {
         <span className="eyebrow">The cast</span>
         <h2 className="mt-3 text-3xl font-semibold tracking-[-0.03em]">Meet the narrators</h2>
         <p className="mt-2 max-w-xl text-muted">Press play on a portrait to hear them. Any of them can read your books.</p>
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {cast.map((v) => (
             <NarratorCard key={v.voice_id} voice={v} />
           ))}

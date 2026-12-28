@@ -35,7 +35,7 @@ export function Logo() {
   return (
     <span className="flex items-center gap-2.5 text-[15px] font-semibold tracking-tight text-ink">
       <BookMark />
-      Magicreader
+      <span className="hidden min-[380px]:inline">Magicreader</span>
     </span>
   );
 }
@@ -66,7 +66,7 @@ export function UpgradeButton({ className = "" }: { className?: string }) {
           }
         }}
       >
-        <Sparkles size={14} /> {busy ? "Opening checkout..." : "Upgrade"}
+        <Sparkles size={14} /> {busy ? "Opening checkout..." : `Get Unlimited${user?.limits ? ` · $${user.limits.plan_price}` : ""}`}
       </button>
       {error && <span className="mt-1 text-xs text-ember">{error}</span>}
     </span>
@@ -91,29 +91,32 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="relative min-h-screen">
       <StarryScene variant="ambient" />
       <header className="sticky top-0 z-40 border-b border-line/10 bg-canvas/55 backdrop-blur-[12.5px]">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:gap-6">
           <NavLink to="/library">
             <Logo />
           </NavLink>
           <nav className="flex items-center gap-1">
             <NavLink to="/library" className={tab}>
-              <BookOpen size={14} /> My books
+              <BookOpen size={14} /> <span className="hidden sm:inline">My books</span>
             </NavLink>
             <NavLink to="/explore" className={tab}>
-              <Library size={14} /> Library
+              <Library size={14} /> <span className="hidden sm:inline">Library</span>
             </NavLink>
             <NavLink to="/voice" className={tab}>
-              <Mic2 size={14} /> Voice
+              <Mic2 size={14} /> <span className="hidden sm:inline">Voice</span>
             </NavLink>
           </nav>
-          <div className="ml-auto flex items-center gap-3">
-            {user?.testing ? (
-              <PlanBadge label="Testing" tone="sky" />
-            ) : user?.is_pro ? (
-              <PlanBadge label="Pro" tone="sun" />
-            ) : (
-              <UpgradeButton className="!py-1.5" />
-            )}
+          <div className="ml-auto flex items-center gap-2 sm:gap-3">
+            {/* the plan badge needs room; on a phone the nav and account come first */}
+            <span className="hidden sm:contents">
+              {user?.testing ? (
+                <PlanBadge label="Testing" tone="sky" />
+              ) : user?.is_pro ? (
+                <PlanBadge label="Pro" tone="sun" />
+              ) : (
+                <UpgradeButton className="!py-1.5" />
+              )}
+            </span>
             <ThemeSwitch />
             {user && (
               <div className="group relative">

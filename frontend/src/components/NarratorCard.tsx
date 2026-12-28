@@ -6,10 +6,20 @@ import { api } from "../lib/api";
 let castRequest: Promise<HouseVoice[]> | null = null;
 
 /** The house narrators (public, fetched once per page load). */
+function shuffle<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 export function useCast() {
   const [cast, setCast] = useState<HouseVoice[]>([]);
   useEffect(() => {
-    castRequest ??= api.get<HouseVoice[]>("/voices/narrators").catch(() => {
+    // a fresh order on each visit (Fisher-Yates), kept for the rest of it
+    castRequest ??= api.get<HouseVoice[]>("/voices/narrators").then(shuffle).catch(() => {
       castRequest = null;
       return [];
     });
@@ -37,6 +47,26 @@ function usePreview(url: string) {
     current = el.current;
     el.current.currentTime = 0;
     el.current.play().catch(() => {});
+  };
+  return { playing, toggle };
+}
+
+/** Samples for a row of voices: one plays at a time, `playing` names whose. */
+export function useVoicePreview() {
+  const [playing, setPlaying] = useState<string | null>(null);
+  const el = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => () => el.current?.pause(), []);
+  const toggle = (id: string, url: string) => {
+    if (playing === id) {
+      el.current?.pause();
+      return setPlaying(null);
+    }
+    el.current?.pause();
+    if (current) current.pause();
+    const a = new Audio(url);
+    a.addEventListener("ended", () => setPlaying(null));
+    el.current = current = a;
+    a.play().then(() => setPlaying(id)).catch(() => setPlaying(null));
   };
   return { playing, toggle };
 }
@@ -102,8 +132,8 @@ export function NarratorCard({
             <Check size={14} />
           </span>
         )}
-        <div className="absolute inset-x-0 bottom-0 p-4 text-[#fbf3dc]">
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-sun">{voice.tagline}</p>
+        <div className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#030818] via-[#030818]/85 to-transparent text-[#fbf3dc] ${compact ? "px-3 pb-3 pt-8" : "p-4 pt-10"}`}>
+          <p className={`font-mono uppercase text-sun ${compact ? "truncate text-[9px] tracking-[0.12em]" : "text-[10px] tracking-[0.16em]"}`}>{voice.tagline}</p>
           <p className="mt-1 text-xl font-semibold tracking-tight">{voice.name}</p>
         </div>
       </div>

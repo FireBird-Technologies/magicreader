@@ -2,6 +2,7 @@ import { GoogleLogin } from "@react-oauth/google";
 import { ArrowDown } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
+import { EmailAuthButton } from "../components/EmailAuth";
 import { Logo } from "../components/Shell";
 import { StarryScene } from "../components/StarryScene";
 import { ThemeSwitch } from "../components/ThemeSwitch";
@@ -75,6 +76,7 @@ export default function Login() {
           onError={() => setError("Google sign-in failed")}
         />
       </div>
+      <EmailAuthButton />
       {error && <p className="text-sm text-ember">{error}</p>}
     </div>
   );

@@ -57,36 +57,82 @@ def _looks_like_heading(line: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+_PAGE_NO_RE = re.compile(r"^(page\s*)?\d{1,4}(\s*(of|/)\s*\d{1,4})?$", re.IGNORECASE)
+
+
+def _norm(text: str) -> str:
+    """A block's text with digits taken out, to spot headers and footers that repeat."""
+    return re.sub(r"\d+", "#", text.lower()).strip()
+
+
 def _from_pdf(data: bytes) -> tuple[str, list[tuple[str, str]]]:
     import pymupdf
 
     doc = pymupdf.open(stream=data, filetype="pdf")
     title = (doc.metadata or {}).get("title") or ""
-    raw: list[tuple[float, str]] = []
+    pages: list[list[tuple[float, str, bool]]] = []  # per PDF page: (font size, text, near top or bottom edge)
     for page in doc:
-        for block in page.get_text("dict")["blocks"]:
+        height = page.rect.height or 1
+        blocks = []
+        for block in page.get_text("dict", sort=True)["blocks"]:
             if block.get("type") != 0:
                 continue
             sizes, parts = [], []
             for line in block["lines"]:
-                line_text = "".join(span["text"] for span in line["spans"])
+                parts.append("".join(span["text"] for span in line["spans"]))
                 sizes.extend(span["size"] for span in line["spans"] if span["text"].strip())
-                parts.append(line_text)
             text = _clean("\n".join(parts)).replace("\n", " ")
             if text and sizes:
-                raw.append((max(sizes), text))
+                y0, y1 = block["bbox"][1], block["bbox"][3]
+                edge = y1 < height * 0.1 or y0 > height * 0.9
+                blocks.append((statistics.median(sizes), text, edge))
+        pages.append(blocks)
     doc.close()
+
+    # running headers and footers: short blocks at the page edge that repeat on many pages
+    repeats: dict[str, int] = {}
+    for blocks in pages:
+        for key in {_norm(t) for _, t, edge in blocks if edge and len(t) < 120}:
+            repeats[key] = repeats.get(key, 0) + 1
+    furniture = {k for k, n in repeats.items() if n >= max(3, len(pages) * 0.3)}
+
+    raw = [
+        (size, text)
+        for blocks in pages
+        for size, text, edge in blocks
+        if not _PAGE_NO_RE.match(text) and not (edge and _norm(text) in furniture)
+    ]
     if not raw:
         return title, []
 
-    body_size = statistics.median(size for size, _ in raw)
+    # the body size is the size most of the words are set in
+    weights: dict[float, int] = {}
+    for size, text in raw:
+        weights[round(size, 1)] = weights.get(round(size, 1), 0) + len(text.split())
+    body_size = max(weights, key=weights.get)
+
     out: list[tuple[str, str]] = []
     for size, text in raw:
-        if re.fullmatch(r"\d{1,4}", text):  # page numbers
-            continue
-        is_heading = (size >= body_size * 1.25 and len(text) < 90) or _looks_like_heading(text)
-        out.append(("h" if is_heading else "p", text))
+        words = len(text.split())
+        # a heading is short, set clearly larger, and does not read like a sentence
+        big = size >= body_size * 1.3 and words <= 12 and not text.rstrip().endswith((".", ",", ";", '"', "\u201d"))
+        if big or (_looks_like_heading(text) and words <= 12):
+            out.append(("h", text))
+        elif out and out[-1][0] == "p" and not re.search(r"[.!?:\"\u201d)\]]$", out[-1][1]) and text[:1].islower():
+            # a paragraph that carries on over a page break
+            out[-1] = ("p", f"{out[-1][1]} {text}")
+        else:
+            out.append(("p", text))
     return title, out
+
+
+def pdf_report(data: bytes) -> dict:
+    """How many pages the PDF has, and how many carry no text (scans, pictures)."""
+    import pymupdf
+
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        empty = sum(1 for page in doc if not page.get_text("text").strip())
+        return {"pdf_pages": doc.page_count, "pdf_pages_without_text": empty}
 
 
 def _from_docx(data: bytes) -> tuple[str, list[tuple[str, str]]]:
@@ -145,6 +191,9 @@ def parse_document(filename: str, data: bytes) -> ParsedDoc:
         raise ValueError(f"Unsupported file type {ext}. Use PDF, DOCX, TXT or Markdown.")
     if ext == ".pdf":
         title, items = _from_pdf(data)
+        # no title in the metadata: the big heading on the first page names the book
+        if not title.strip() and items and items[0][0] == "h" and not _looks_like_heading(items[0][1]):
+            title, items = items[0][1], items[1:]
     elif ext == ".docx":
         title, items = _from_docx(data)
     else:

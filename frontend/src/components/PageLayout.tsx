@@ -64,7 +64,7 @@ export function PageLayout({
       <div className="group relative aspect-[4/3] lg:absolute lg:inset-0 lg:aspect-auto">
         {art}
         {veil && (
-          <div className="pointer-events-none absolute inset-0 z-20 hidden bg-[linear-gradient(90deg,rgb(5_11_31/.92)_0%,rgb(5_11_31/.75)_38%,rgb(5_11_31/.15)_62%,transparent_75%)] lg:block" />
+          <div className="pointer-events-none absolute inset-0 z-20 hidden bg-[linear-gradient(90deg,rgb(5_11_31/calc(.92*var(--backdrop,1)))_0%,rgb(5_11_31/calc(.75*var(--backdrop,1)))_38%,rgb(5_11_31/calc(.15*var(--backdrop,1)))_62%,transparent_75%)] lg:block" />
         )}
         {/* the binding still runs down the middle of a full-bleed spread */}
         <div className="pointer-events-none absolute inset-y-0 left-1/2 z-20 hidden w-24 -translate-x-1/2 bg-[linear-gradient(90deg,transparent,rgb(0_0_0/.28)_50%,transparent)] lg:block" />
@@ -78,7 +78,7 @@ export function PageLayout({
         </article>
       ) : (
         <article
-          className={`relative z-30 flex min-h-0 flex-col bg-paper text-paper-ink lg:absolute lg:inset-y-8 lg:w-[min(44%,500px)] lg:rounded-minimal lg:bg-paper/90 lg:shadow-float lg:ring-1 lg:ring-black/10 lg:backdrop-blur-[8px] ${
+          className={`relative z-30 flex min-h-0 flex-col bg-paper text-paper-ink lg:absolute lg:inset-y-8 lg:w-[min(44%,500px)] lg:rounded-minimal lg:bg-[rgb(var(--paper)/calc(.9*var(--backdrop,1)))] lg:shadow-float lg:ring-1 lg:ring-black/10 lg:backdrop-blur-[8px] ${
             right ? "lg:right-8" : "lg:left-8"
           }`}
           style={paperTexture}

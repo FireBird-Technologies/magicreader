@@ -12,6 +12,7 @@ litellm==1.82.3
 
 # Auth and billing
 PyJWT>=2.8.0
+argon2-cffi>=23.1
 google-auth>=2.29.0
 requests>=2.31.0
 stripe>=10.0.0

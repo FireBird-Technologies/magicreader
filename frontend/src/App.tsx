@@ -8,6 +8,7 @@ import { useAuth } from "./lib/auth";
 import Explore, { FeaturedReader } from "./pages/Explore";
 import Library from "./pages/Library";
 import Preparing from "./pages/Preparing";
+import Setup from "./pages/Setup";
 import Login from "./pages/Login";
 import Reader from "./pages/Reader";
 import VoiceStudio from "./pages/VoiceStudio";
@@ -51,6 +52,7 @@ export default function App() {
       <Route path="/" element={<Login />} />
       <Route path="/library" element={<Protected><Library /></Protected>} />
       <Route path="/book/:id" element={<Protected><Reader /></Protected>} />
+      <Route path="/book/:id/setup" element={<Protected><Setup /></Protected>} />
       <Route path="/book/:id/preparing" element={<Protected><Preparing /></Protected>} />
       <Route path="/explore" element={<Public><Explore /></Public>} />
       <Route path="/explore/:slug" element={<Public><FeaturedReader /></Public>} />

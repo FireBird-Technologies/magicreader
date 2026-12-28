@@ -66,7 +66,7 @@ class BookStyle(dspy.Signature):
 
     title: str = dspy.InputField()
     chapter_titles: list[str] = dspy.InputField()
-    opening: str = dspy.InputField(desc="The first part of the document")
+    document: str = dspy.InputField(desc="The whole document, condensed: passages from the start, middle and end of every chapter")
 
     theme: str = dspy.OutputField(
         desc="One line: genre, era, setting and mood, e.g. 'Victorian gothic mystery, foggy London, dread'"
@@ -76,9 +76,14 @@ class BookStyle(dspy.Signature):
         "'photorealistic 35mm film still, rain-soaked neon street, shallow depth of field' or "
         "'soft gouache storybook painting, warm dusk light, visible paper grain'"
     )
+    synopsis: str = dspy.OutputField(
+        desc="Under 120 words: what the whole document is about, who is in it and how it unfolds, "
+        "so each picture can be drawn knowing the full story"
+    )
     recurring_elements: str = dspy.OutputField(
-        desc="Short fixed visual descriptions of recurring characters, places or motifs; "
-        "'none' if there are none"
+        desc="One line per main character and key place, 'Name: fixed look', e.g. 'Mara: girl of "
+        "ten, red wool scarf, dark braid, patched blue coat'. Cover age, build, hair, face, clothing "
+        "and one distinguishing detail, so every picture draws them the same. 'none' if there are none"
     )
     palette: list[str] = dspy.OutputField(desc="Exactly 5 hex colours like #1f2a44 that fit the style")
     music_prompt: str = dspy.OutputField(
@@ -88,19 +93,51 @@ class BookStyle(dspy.Signature):
 
 
 class PageScenes(dspy.Signature):
-    """Write one image-generation prompt per page of this chapter.
-    Each prompt depicts the single most visual moment or idea on that page, in the given
-    art style, keeping recurring elements consistent. Describe subject, setting, composition
-    and light. Never ask for written words, letters, captions or logos in the image."""
+    """Write one image-generation prompt per page, like the storyboard of one film.
+    Read the whole story, then the chapter, then each page: show the single most visual
+    moment of that page as it belongs to this story, never a generic picture of the words.
+    Consecutive pages are consecutive shots: keep the same characters, faces, clothing, place,
+    time of day and weather from one page to the next unless the text changes them, carry
+    on from the previous scene, and vary the framing (wide, medium, close) as a film would.
+    Each image is drawn on its own with no memory of the others, so whenever a character or
+    place from recurring_elements appears, repeat its fixed look in the prompt.
+    Describe subject, setting, composition and light. Never ask for written words, letters,
+    captions or logos in the image. Keep every image suitable for all ages: suggest violence,
+    injury, death or intimacy through mood, shadow, setting or aftermath, never graphically."""
 
     art_style: str = dspy.InputField()
-    recurring_elements: str = dspy.InputField()
+    story: str = dspy.InputField(desc="What the whole document is about")
+    recurring_elements: str = dspy.InputField(desc="Fixed looks of characters and places")
     chapter_title: str = dspy.InputField()
+    chapter: str = dspy.InputField(desc="The whole chapter, condensed")
+    previous_scene: str = dspy.InputField(desc="The picture just before these pages; continue from it ('none' at the start)")
     pages: list[str] = dspy.InputField(desc="Page texts in reading order")
 
     scenes: list[str] = dspy.OutputField(
         desc="Exactly one prompt per page, same order, each under 60 words"
     )
+
+
+class GentleScene(dspy.Signature):
+    """An image service declined this scene prompt. Rewrite it as the same moment, told
+    gently enough for a children's picture book: keep the place, the light, the mood and
+    the characters, but show any danger only through atmosphere (a storm, a shadow, an
+    empty room after the event). Nothing violent, gory, sexual or frightening in close-up."""
+
+    scene: str = dspy.InputField()
+    gentle_scene: str = dspy.OutputField(desc="Under 60 words")
+
+
+class Condense(dspy.Signature):
+    """Retell this passage of a book in fewer words, in the author's own voice and tense.
+    Keep the names, the events in their order, the turning points and a line or two of the
+    best dialogue; drop repetition, asides and description that adds nothing. Write it as
+    the book's prose (no headings, lists or commentary about the text)."""
+
+    chapter_title: str = dspy.InputField()
+    passage: str = dspy.InputField()
+    target_words: int = dspy.InputField(desc="About how long the retelling should be")
+    retelling: str = dspy.OutputField()
 
 
 @lru_cache(maxsize=None)
@@ -140,20 +177,50 @@ def _run(signature: type[dspy.Signature], **inputs):
             log.warning("%s failed with the %s budget, retrying one size up", signature.__name__, attempt)
 
 
-def design_style(title: str, chapter_titles: list[str], opening: str) -> dict:
-    """Theme, art direction and music for a book. Without an LLM key, or if the call
-    fails, a keyword reading of the text picks a theme instead."""
+def digest(sections: list[tuple[str, str]], budget: int = 24000) -> str:
+    """The whole document within about `budget` characters: every chapter is represented by
+    its start, middle and end, so the story bible sees all of it, not just the opening."""
+    sections = [(t, x) for t, x in sections if x.strip()]
+    if not sections:
+        return ""
+    share = max(240, budget // len(sections))
+    parts = []
+    for title, text in sections:
+        if len(text) <= share:
+            part = text
+        else:
+            third = share // 3
+            mid = len(text) // 2
+            part = f"{text[:third]} [...] {text[mid - third // 2: mid + third // 2]} [...] {text[-third:]}"
+        parts.append(f"## {title}\n{part}")
+    return "\n\n".join(parts)[: budget + 2000]
+
+
+def chapter_sections(pages: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """(chapter title, text) per chapter, from pages given as (chapter title, text) in order."""
+    out: list[tuple[str, str]] = []
+    for title, text in pages:
+        if out and out[-1][0] == title:
+            out[-1] = (title, out[-1][1] + "\n\n" + text)
+        else:
+            out.append((title, text))
+    return out
+
+
+def design_style(title: str, chapter_titles: list[str], document: str) -> dict:
+    """Theme, art direction, story bible and music for a book, from the whole document
+    (see digest). Without an LLM key, or if the call fails, a keyword reading picks a theme."""
     if not settings.llm_api_key:
-        return guess_style(title, chapter_titles, opening)
+        return guess_style(title, chapter_titles, document)
     try:
         result = _run(
             BookStyle,
-            title=title, chapter_titles=chapter_titles[:40], opening=opening[:6000]
+            title=title, chapter_titles=chapter_titles[:80], document=document[:26000]
         )
     except Exception:
         log.exception("style design failed, guessing the theme from keywords")
         return guess_style(title, chapter_titles, opening)
-    fallback = guess_style(title, chapter_titles, opening)
+    fallback = guess_style(title, chapter_titles, document)
     palette = [c for c in (result.palette or []) if isinstance(c, str) and HEX_RE.fullmatch(c.strip())]
     palette = [c.strip() for c in palette][:5]
     if len(palette) < 3:
@@ -162,6 +229,7 @@ def design_style(title: str, chapter_titles: list[str], opening: str) -> dict:
         "theme": (getattr(result, "theme", "") or fallback["theme"]).strip(),
         "art_style": (result.art_style or fallback["art_style"]).strip(),
         "recurring_elements": (result.recurring_elements or "none").strip(),
+        "story": (getattr(result, "synopsis", "") or "").strip(),
         "palette": palette,
         "music_prompt": (getattr(result, "music_prompt", "") or fallback["music_prompt"]).strip(),
     }
@@ -234,14 +302,34 @@ def guess_style(title: str, chapter_titles: list[str], opening: str) -> dict:
     return {**chosen, "recurring_elements": "none"}
 
 
-def write_scenes(art_style: str, recurring: str, chapter_title: str, pages: list[str]) -> list[str]:
+def gentle_scene(scene: str, chapter_title: str) -> str:
+    """A softer version of a scene an image service refused to draw."""
+    if settings.llm_api_key:
+        try:
+            text = (_run(GentleScene, scene=scene[:900]).gentle_scene or "").strip()
+            if text:
+                return text
+        except Exception:
+            pass
+    # no LLM to rewrite it: draw only the place and its mood, which is always safe
+    return (f"A quiet, atmospheric view of the setting of '{chapter_title}': the landscape or room, "
+            "its light and weather, seen from a distance, peaceful, no people")
+
+
+def write_scenes(
+    art_style: str, recurring: str, chapter_title: str, pages: list[str],
+    story: str = "", chapter: str = "", previous_scene: str = "",
+) -> list[str]:
     if not settings.llm_api_key:
         raise RuntimeError("no LLM configured")  # the illustrator falls back to the page text
     result = _run(
         PageScenes,
         art_style=art_style,
-        recurring_elements=recurring,
+        story=story or "unknown",
+        recurring_elements=recurring or "none",
         chapter_title=chapter_title,
+        chapter=chapter[:5000] or "unknown",
+        previous_scene=previous_scene or "none",
         pages=[p[:900] for p in pages],
     )
     scenes = [s.strip() for s in (result.scenes or []) if isinstance(s, str) and s.strip()]
@@ -249,3 +337,56 @@ def write_scenes(art_style: str, recurring: str, chapter_title: str, pages: list
     while len(scenes) < len(pages):
         scenes.append(f"A scene from '{chapter_title}': {pages[len(scenes)][:200]}")
     return scenes[: len(pages)]
+
+
+_WORD = re.compile(r"[A-Za-z']+")
+_SENTENCE = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"'\u201d\u2019)]))\s+(?=[A-Z\"'\u201c\u2018(])")
+_COMMON = set("""a an and are as at be been but by for from had has have he her his i in into is it its
+me my not of on or our she so that the their them then there they this to was we were what when which
+who will with would you your said""".split())
+
+
+def condense(passage: str, target_words: int, chapter_title: str) -> str:
+    """The passage retold in about target_words words: by the LLM when there is one,
+    otherwise by keeping its most telling sentences in their original order."""
+    if settings.llm_api_key:
+        try:
+            text = (_run(Condense, chapter_title=chapter_title, passage=passage, target_words=target_words).retelling or "").strip()
+            if len(text.split()) >= min(25, target_words // 2):
+                return text
+        except Exception:
+            log.warning("condense failed, keeping the key sentences instead", exc_info=True)
+    return _key_sentences(passage, target_words)
+
+
+def _key_sentences(passage: str, target_words: int) -> str:
+    paragraphs = [p.strip() for p in passage.split("\n") if p.strip()]
+    sents = [(pi, s) for pi, para in enumerate(paragraphs) for s in _SENTENCE.split(para) if s.strip()]
+    if sum(len(s.split()) for _, s in sents) <= target_words:
+        return passage
+    freq: dict[str, int] = {}
+    for _, s in sents:
+        for w in _WORD.findall(s.lower()):
+            if w not in _COMMON and len(w) > 2:
+                freq[w] = freq.get(w, 0) + 1
+    def score(i: int) -> float:
+        ws = [w for w in _WORD.findall(sents[i][1].lower()) if w not in _COMMON and len(w) > 2]
+        base = sum(freq[w] for w in ws) / (len(ws) + 4) if ws else 0
+        return base + (1.0 if i == 0 else 0)  # the opening sentence sets the scene
+    chosen, words = set(), 0
+    for i in sorted(range(len(sents)), key=score, reverse=True):
+        n = len(sents[i][1].split())
+        if words and words + n > target_words * 1.1:
+            continue
+        chosen.add(i); words += n
+        if words >= target_words:
+            break
+    out, last = [], None
+    for i in sorted(chosen):
+        pi, s = sents[i]
+        if pi == last:
+            out[-1] += " " + s.strip()
+        else:
+            out.append(s.strip())
+        last = pi
+    return "\n\n".join(out)

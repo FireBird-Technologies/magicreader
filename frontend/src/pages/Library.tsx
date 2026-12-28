@@ -1,10 +1,11 @@
-import { Loader2, Trash2, Upload } from "lucide-react";
+import { Plus, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { PlanOffer } from "../components/PlanOffer";
 import { UpgradeButton } from "../components/Shell";
 import { Tilt } from "../components/Tilt";
 import { Volume } from "../components/Volume";
-import { api, ApiError, type Book, type BookSummary } from "../lib/api";
+import { api, ApiError, type Book, type BookSummary, type UploadNotes } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
 const ACCEPT = ".pdf,.docx,.txt,.md,.markdown";
@@ -50,8 +51,8 @@ export default function Library() {
     try {
       const form = new FormData();
       form.append("file", file);
-      const book = await api.post<Book>("/books", form);
-      navigate(`/book/${book.id}/preparing`);
+      const book = await api.post<Book & { notes: UploadNotes }>("/books", form);
+      navigate(`/book/${book.id}/setup`, { state: { notes: book.notes } });
     } catch (e) {
       const err = e as ApiError;
       setError({ message: err.message, upgrade: err.status === 402 });
@@ -59,23 +60,54 @@ export default function Library() {
     }
   };
 
-  const remove = async (id: string) => {
-    if (!window.confirm("Delete this book?")) return;
-    await api.del(`/books/${id}`);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const remove = async (id: number) => {
+    setConfirming(null);
+    setBooks((b) => b?.filter((x) => x.id !== id) ?? null);
+    await api.del(`/books/${id}`).catch(() => {});
     load();
   };
 
+  // the big upload area is only for someone with no books yet
+  const firstBook = books !== null && books.length === 0;
+  // the free plan makes one book; after that, choosing a file would only end in an error
   const atLimit = !user?.is_pro && (books?.length ?? 0) >= (user?.limits.free_book_limit ?? 1);
+  const choose = () => (atLimit ? setError({ message: "The free plan makes one book. Get Unlimited to make as many as you like.", upgrade: true }) : input.current?.click());
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 pt-12">
-      <div className="rise">
-        <span className="eyebrow">Your shelf</span>
-        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Books</h1>
-        <p className="mt-3 max-w-lg text-muted">Upload a document and start reading straight away. The illustrations paint themselves in as you go.</p>
+      <div className="rise flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <span className="eyebrow">Your shelf</span>
+          <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Books</h1>
+          {firstBook && <p className="mt-3 max-w-lg text-muted">Upload a document, choose its pages, its look and its narrator, and it becomes an illustrated book.</p>}
+        </div>
+        {!firstBook && books && (
+          <button className="btn-primary" disabled={!!uploading} onClick={choose}>
+            <Plus size={16} /> {uploading ? "Opening your document..." : "New book"}
+          </button>
+        )}
       </div>
+      {uploading && !firstBook && (
+        <div className="mt-4">
+          <span className="ink-line" />
+          <p className="mt-2 text-xs text-muted">Splitting "{uploading}" into chapters and pages</p>
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept={ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) upload(file);
+          e.target.value = "";
+        }}
+      />
 
-      {/* the empty canvas on the easel */}
+      {/* the empty canvas on the easel: only before the first book */}
+      {firstBook && (
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -88,29 +120,18 @@ export default function Library() {
           const file = e.dataTransfer.files[0];
           if (file && !uploading) upload(file);
         }}
-        onClick={() => !uploading && input.current?.click()}
+        onClick={() => !uploading && choose()}
         className={`rise group relative mt-10 cursor-pointer overflow-hidden rounded-minimal border-2 border-dashed px-6 py-16 text-center shadow-depth backdrop-blur-[12.5px] transition duration-500 ease-out ${
           dragging ? "scale-[1.01] border-sun bg-sun/15" : "border-line/25 bg-panel/60 hover:-translate-y-0.5 hover:border-sun/60 hover:shadow-lift"
         }`}
         style={{ ["--d" as string]: "120ms" }}
       >
         <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgb(var(--sky)/0.35),transparent_65%)] transition-transform duration-700 group-hover:scale-125" />
-        <input
-          ref={input}
-          type="file"
-          accept={ACCEPT}
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) upload(file);
-            e.target.value = "";
-          }}
-        />
         {uploading ? (
-          <div className="relative">
-            <Loader2 className="mx-auto animate-spin text-sun" />
-            <p className="mt-4 font-medium">Binding "{uploading}"...</p>
-            <p className="mt-1 text-sm text-muted">Splitting it into chapters and pages</p>
+          <div className="relative mx-auto max-w-xs">
+            <p className="font-medium">Opening "{uploading}"</p>
+            <p className="mb-4 mt-1 text-sm text-muted">Splitting it into chapters and pages</p>
+            <span className="ink-line" />
           </div>
         ) : (
           <div className="relative">
@@ -119,14 +140,11 @@ export default function Library() {
             </span>
             <p className="mt-5 text-lg font-medium tracking-tight">Drop a document, or click to choose one</p>
             <p className="eyebrow mt-2">PDF · DOCX · TXT · Markdown</p>
-            {atLimit && (
-              <p className="mt-4 text-xs text-cobalt dark:text-sun">
-                Free plan: {user?.limits.free_book_limit} book. Upgrade for unlimited books.
-              </p>
-            )}
+            {!user?.is_pro && <p className="mt-4 text-xs text-cobalt dark:text-sun">Free plan: one book of up to {user?.limits.free_pages} pages.</p>}
           </div>
         )}
       </div>
+      )}
 
       {error && (
         <div className="notice-error mt-4">
@@ -135,27 +153,45 @@ export default function Library() {
         </div>
       )}
 
+      {/* once the free book is made, what Unlimited adds */}
+      {atLimit && <PlanOffer className="rise mt-8" />}
+
       <div className="mt-14 grid grid-cols-2 gap-x-8 gap-y-12 sm:grid-cols-3 lg:grid-cols-4">
-        {books === null &&
-          Array.from({ length: 4 }, (_, i) => <div key={i} className="aspect-[3/4] animate-pulse rounded-minimal bg-ink/10" />)}
+        {books === null && Array.from({ length: 4 }, (_, i) => <div key={i} className="placeholder aspect-[3/4]" />)}
         {books?.map((b, i) => (
           <div key={b.id} className="rise relative" style={{ ["--d" as string]: `${Math.min(i, 8) * 70}ms` }}>
             <Tilt max={10} className="group">
-              <Link to={`/book/${b.id}`} className="block">
+              <Link to={b.status === "draft" ? `/book/${b.id}/setup` : `/book/${b.id}`} className="block">
                 <Volume book={b} />
               </Link>
             </Tilt>
-            <button
-              onClick={() => remove(b.id)}
-              aria-label="Delete book"
-              className="absolute right-3 top-3 z-10 rounded-tight bg-black/45 p-1.5 text-white opacity-0 backdrop-blur transition hover:bg-ember [div:hover>&]:opacity-100"
-            >
-              <Trash2 size={14} />
-            </button>
+            {b.status === "draft" && (
+              <span className="pointer-events-none absolute left-3 top-3 z-10 rounded-full bg-sun px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-night">
+                Finish setting up
+              </span>
+            )}
+            {confirming === b.id ? (
+              <div className="absolute inset-x-3 top-3 z-20 flex items-center gap-2 rounded-tight bg-black/75 p-2 text-sm text-white backdrop-blur">
+                <span className="flex-1 pl-1">Delete this book?</span>
+                <button className="rounded-tight bg-ember px-2.5 py-1 text-xs font-medium" onClick={() => remove(b.id)}>
+                  Delete
+                </button>
+                <button className="rounded-tight px-2 py-1 text-xs text-white/75 hover:text-white" onClick={() => setConfirming(null)}>
+                  Keep
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => setConfirming(b.id)}
+                aria-label="Delete book"
+                className="absolute right-3 top-3 z-10 rounded-tight bg-black/45 p-1.5 text-white opacity-0 backdrop-blur transition hover:bg-ember [div:hover>&]:opacity-100"
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
           </div>
         ))}
       </div>
-      {books?.length === 0 && <p className="mt-2 text-center text-sm text-muted">No books on the shelf yet.</p>}
     </div>
   );
 }
