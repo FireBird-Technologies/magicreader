@@ -6,12 +6,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Up
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user
+from ..auth import get_current_user, has_paid_plan, require_pro
 from ..config import settings
 from ..db import get_db
 from ..models import Book, Page, User
 from ..services import elevenlabs as el
-from ..services.illustrator import illustrate_book, regenerate_page
+from ..services.illustrator import animate_page, illustrate_book, regenerate_page
 from ..services.parser import SUPPORTED, paginate, parse_document
 
 router = APIRouter(prefix="/api/books", tags=["books"])
@@ -28,6 +28,8 @@ def page_out(p: Page) -> dict:
         "image_url": p.image_url,
         "image_status": p.image_status,
         "scene_prompt": p.scene_prompt,
+        "video_url": p.video_url,
+        "video_status": p.video_status,
     }
 
 
@@ -64,7 +66,7 @@ async def upload_book(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if not user.is_pro:
+    if not has_paid_plan(user):
         owned = db.query(Book).filter(Book.user_id == user.id).count()
         if owned >= settings.free_book_limit:
             raise HTTPException(402, "Free plan limit reached. Upgrade to create more books.")
@@ -133,12 +135,33 @@ def regenerate(
     return {"ok": True}
 
 
+@router.post("/{book_id}/pages/{index}/animate")
+def animate(
+    book_id: str,
+    index: int,
+    background: BackgroundTasks,
+    user: User = Depends(require_pro),
+    db: Session = Depends(get_db),
+):
+    if not settings.elevenlabs_api_key:
+        raise HTTPException(503, "ElevenLabs is not configured on the server")
+    page = _own_page(db, _own_book(db, user, book_id), index)
+    if page.image_status != "ready":
+        raise HTTPException(409, "Wait for this page's illustration first")
+    if page.video_status == "pending":
+        return {"ok": True}
+    page.video_status = "pending"
+    db.commit()
+    background.add_task(animate_page, page.id)
+    return {"ok": True}
+
+
 @router.get("/{book_id}/pages/{index}/audio")
 async def page_audio(
     book_id: str, index: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     page = _own_page(db, _own_book(db, user, book_id), index)
-    if not user.is_pro and index >= settings.free_audio_pages:
+    if not has_paid_plan(user) and index >= settings.free_audio_pages:
         raise HTTPException(402, f"The free plan narrates the first {settings.free_audio_pages} pages")
 
     voice_id = user.voice_id or settings.default_voice_id

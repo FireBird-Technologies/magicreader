@@ -4,7 +4,7 @@ from google.oauth2 import id_token
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user, issue_token
+from ..auth import get_current_user, has_paid_plan, issue_token
 from ..config import settings
 from ..db import get_db
 from ..models import User
@@ -22,7 +22,14 @@ def user_out(user: User) -> dict:
         "email": user.email,
         "name": user.name,
         "picture": user.picture,
-        "is_pro": user.is_pro,
+        "is_pro": has_paid_plan(user),
+        "testing": settings.testing,
+        "voice": {
+            "voice_id": user.voice_id or settings.default_voice_id,
+            # The default narrator is ElevenLabs' premade "George"
+            "name": user.voice_name or ("George" if not user.voice_id else "Your narrator"),
+            "model": settings.elevenlabs_tts_model,
+        },
         "limits": {
             "free_book_limit": settings.free_book_limit,
             "free_audio_pages": settings.free_audio_pages,

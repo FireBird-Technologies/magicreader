@@ -1,4 +1,7 @@
-"""Thin async client for the ElevenLabs REST API (voices, cloning, design, TTS)."""
+"""Thin async client for the ElevenLabs REST API (voices, cloning, design, TTS,
+and the Image & Video "flows" API)."""
+
+import asyncio
 
 import httpx
 
@@ -67,7 +70,11 @@ async def design_previews(description: str) -> list[dict]:
         r = await client.post(
             f"{BASE}/v1/text-to-voice/design",
             headers=_headers(),
-            json={"voice_description": description, "auto_generate_text": True},
+            json={
+                "voice_description": description,
+                "model_id": settings.elevenlabs_voice_design_model,
+                "auto_generate_text": True,
+            },
         )
     _raise(r)
     return [
@@ -99,18 +106,21 @@ async def delete_voice(voice_id: str) -> None:
         _raise(r)
 
 
+def tts_supports_full_settings(model_id: str | None = None) -> bool:
+    """Eleven v4 only takes stability and similarity (no style, speed or speaker boost)."""
+    return not (model_id or settings.elevenlabs_tts_model).startswith("eleven_v4")
+
+
 async def text_to_speech(text: str, voice_id: str, voice_settings: dict) -> bytes:
-    payload = {
-        "text": text,
-        "model_id": settings.elevenlabs_tts_model,
-        "voice_settings": {
-            "stability": float(voice_settings.get("stability", 0.5)),
-            "similarity_boost": float(voice_settings.get("similarity_boost", 0.75)),
-            "style": float(voice_settings.get("style", 0.0)),
-            "use_speaker_boost": bool(voice_settings.get("use_speaker_boost", True)),
-            "speed": float(voice_settings.get("speed", 1.0)),
-        },
+    vs = {
+        "stability": float(voice_settings.get("stability", 0.5)),
+        "similarity_boost": float(voice_settings.get("similarity_boost", 0.75)),
     }
+    if tts_supports_full_settings():
+        vs["style"] = float(voice_settings.get("style", 0.0))
+        vs["use_speaker_boost"] = bool(voice_settings.get("use_speaker_boost", True))
+        vs["speed"] = float(voice_settings.get("speed", 1.0))
+    payload = {"text": text, "model_id": settings.elevenlabs_tts_model, "voice_settings": vs}
     async with httpx.AsyncClient(timeout=120) as client:
         r = await client.post(
             f"{BASE}/v1/text-to-speech/{voice_id}",
@@ -120,3 +130,77 @@ async def text_to_speech(text: str, voice_id: str, voice_settings: dict) -> byte
         )
     _raise(r)
     return r.content
+
+
+# ---------------------------------------------------------------------------
+# Image & Video API (flows). Jobs are asynchronous: create, then poll until a
+# terminal status. The result's content_url is signed and expires after about
+# an hour, so callers download the bytes and store them.
+# ---------------------------------------------------------------------------
+
+
+async def flow_create(client: httpx.AsyncClient, kind: str, body: dict) -> str:
+    """kind is "image" or "video". Returns the generation id. Retries on 429."""
+    delay = 2.0
+    for attempt in range(6):
+        r = await client.post(f"{BASE}/v1/flows/{kind}", headers=_headers(), json=body, timeout=60)
+        if r.status_code == 429 and attempt < 5:
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 30)
+            continue
+        _raise(r)
+        return r.json()["id"]
+    raise ElevenLabsError(429, "Rate limited by ElevenLabs")
+
+
+async def flow_wait(client: httpx.AsyncClient, kind: str, generation_id: str,
+                    interval: float, timeout: float) -> dict:
+    """Poll until completed; returns the completed response (content_url, content_mime_type)."""
+    waited = 0.0
+    while waited < timeout:
+        await asyncio.sleep(interval)
+        waited += interval
+        r = await client.get(f"{BASE}/v1/flows/{kind}/{generation_id}", headers=_headers(), timeout=30)
+        if r.status_code == 429:
+            interval = min(interval * 2, 60)
+            continue
+        _raise(r)
+        data = r.json()
+        if data["status"] == "completed":
+            return data
+        if data["status"] == "failed":
+            raise ElevenLabsError(502, f"{kind} generation failed: {data.get('failure_reason')}: "
+                                       f"{data.get('error_message')}")
+        if waited > 60:  # back off on long jobs, as the docs ask
+            interval = min(interval * 2, 60)
+    raise ElevenLabsError(504, f"{kind} generation timed out")
+
+
+async def generate_image(client: httpx.AsyncClient, prompt: str) -> tuple[bytes, str, str]:
+    """Returns (image bytes, mime type, generation id)."""
+    body = {"model_id": settings.elevenlabs_image_model, "prompt": prompt, "aspect_ratio": "4:3"}
+    if settings.elevenlabs_image_model != "gemini-2.5-flash-image":  # that one has no resolution field
+        body["resolution"] = settings.elevenlabs_image_resolution
+    generation_id = await flow_create(client, "image", body)
+    done = await flow_wait(client, "image", generation_id, interval=2, timeout=180)
+    data = await client.get(done["content_url"], timeout=60)
+    data.raise_for_status()
+    return data.content, done.get("content_mime_type", "image/png"), generation_id
+
+
+async def generate_video(client: httpx.AsyncClient, prompt: str, start_frame: dict) -> bytes:
+    """Animate a page illustration. start_frame is an ElevenLabs ImageReference."""
+    body = {
+        "model_id": settings.elevenlabs_video_model,
+        "prompt": prompt,
+        "start_frame": start_frame,
+        "aspect_ratio": "16:9",
+        "duration_secs": settings.video_duration_secs,
+        "resolution": "720p",
+        "generate_audio": False,  # the narration is the soundtrack
+    }
+    generation_id = await flow_create(client, "video", body)
+    done = await flow_wait(client, "video", generation_id, interval=10, timeout=900)
+    data = await client.get(done["content_url"], timeout=180)
+    data.raise_for_status()
+    return data.content

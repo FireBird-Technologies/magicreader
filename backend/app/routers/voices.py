@@ -64,6 +64,9 @@ async def list_voices(user: User = Depends(get_current_user), db: Session = Depe
     mine = db.query(Voice).filter(Voice.user_id == user.id).order_by(Voice.created_at.desc()).all()
     return {
         "selected_voice_id": user.voice_id or settings.default_voice_id,
+        "tts_model": settings.elevenlabs_tts_model,
+        # Eleven v4 only uses stability and similarity; the UI hides the other controls.
+        "full_settings": el.tts_supports_full_settings(),
         "settings": {**DEFAULT_VOICE_SETTINGS, **(user.voice_settings or {})},
         "premade": premade,
         "mine": [{"voice_id": v.voice_id, "name": v.name, "kind": v.kind} for v in mine],
@@ -80,7 +83,10 @@ async def save_selection(
         raise _http(exc)
     if body.voice_id not in _allowed_voice_ids(db, user, premade):
         raise HTTPException(404, "Voice not found")
+    mine = db.query(Voice).filter(Voice.user_id == user.id, Voice.voice_id == body.voice_id).one_or_none()
+    name = mine.name if mine else next((v["name"] for v in premade if v["voice_id"] == body.voice_id), None)
     user.voice_id = body.voice_id
+    user.voice_name = name.split(" - ")[0] if name else None
     user.voice_settings = body.settings.model_dump()
     db.commit()
     return {"ok": True}

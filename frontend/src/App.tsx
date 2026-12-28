@@ -9,7 +9,7 @@ import VoiceStudio from "./pages/VoiceStudio";
 
 function Protected({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="flex h-screen items-center justify-center text-sm text-zinc-500">Loading...</div>;
+  if (loading) return <div className="flex h-screen items-center justify-center bg-canvas font-mono text-[11px] uppercase tracking-[0.18em] text-muted">Opening the book...</div>;
   if (!user) return <Navigate to="/" replace />;
   return <Shell>{children}</Shell>;
 }

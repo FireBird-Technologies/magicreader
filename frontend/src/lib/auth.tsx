@@ -30,8 +30,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refresh().finally(() => setLoading(false));
     const onLogout = () => setUser(null);
-    window.addEventListener("folio:logout", onLogout);
-    return () => window.removeEventListener("folio:logout", onLogout);
+    window.addEventListener("bookreader:logout", onLogout);
+    return () => window.removeEventListener("bookreader:logout", onLogout);
   }, [refresh]);
 
   const loginWithGoogle = async (credential: string) => {

@@ -1,17 +1,45 @@
 import { GoogleLogin } from "@react-oauth/google";
-import { AudioLines, FileText, ImageIcon } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { Logo } from "../components/Shell";
+import { StarryScene } from "../components/StarryScene";
 import { ThemeSwitch } from "../components/ThemeSwitch";
-import { useTheme } from "../lib/theme";
+import { HowItWorksBook } from "../components/HowItWorksBook";
+import { ShowcaseBook } from "../components/ShowcaseBook";
+import { Tilt } from "../components/Tilt";
+import { IconTile, QuillIcon, SunflowerIcon, VoiceSwirlIcon } from "../components/VGIcons";
+import { Volume, type VolumeBook } from "../components/Volume";
+import { SHOWCASE_BOOK, SHOWCASE_COVERS } from "../showcase";
 import { useAuth } from "../lib/auth";
+import { useTheme } from "../lib/theme";
 
 const features = [
-  { icon: FileText, title: "Upload any document", body: "PDF, Word, Markdown or plain text becomes a paged book in seconds." },
-  { icon: ImageIcon, title: "Illustrated as you read", body: "Every page gets artwork drawn from its own chapter, in one consistent style." },
-  { icon: AudioLines, title: "Narrated by any voice", body: "Pick a voice, design a new one, or clone your own with ElevenLabs." },
+  {
+    icon: QuillIcon,
+    n: "01",
+    title: "Bring any manuscript",
+    body: "PDF, Word, Markdown or plain text is bound into chapters and pages the moment it lands.",
+  },
+  {
+    icon: SunflowerIcon,
+    n: "02",
+    title: "Painted as you read",
+    body: "Every page gets its own illustration, drawn from that chapter in one consistent hand.",
+  },
+  {
+    icon: VoiceSwirlIcon,
+    n: "03",
+    title: "Read aloud, in any voice",
+    body: "Choose a narrator, design one from a description, or clone your own voice.",
+  },
 ];
+
+// Shelf covers are real illustrations made with the app's own pipeline.
+const shelf: VolumeBook[] = [
+  { title: SHOWCASE_BOOK.title, cover_url: SHOWCASE_BOOK.pages[0].image, chapters: Array(2).fill(""), page_count: 4 },
+  ...SHOWCASE_COVERS.map((c, i) => ({ title: c.title, cover_url: c.image, chapters: Array(6 + i * 3).fill(""), page_count: 64 + i * 40 })),
+].map((b) => ({ ...b, palette: [], illustrated: b.page_count, status: "ready" as const }));
 
 export default function Login() {
   const { user, loading, loginWithGoogle } = useAuth();
@@ -20,55 +48,121 @@ export default function Login() {
 
   if (!loading && user) return <Navigate to="/library" replace />;
 
-  return (
-    <div className="relative min-h-screen overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60rem_30rem_at_50%_-10%,rgba(120,113,108,0.15),transparent)] dark:bg-[radial-gradient(60rem_30rem_at_50%_-10%,rgba(255,255,255,0.08),transparent)]" />
-      <header className="relative mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-        <Logo />
-        <ThemeSwitch />
-      </header>
+  const signIn = (
+    <div className="flex flex-col items-center gap-3">
+      <div className="glass rounded-full p-1.5 shadow-lift">
+        <GoogleLogin
+          theme={theme === "dark" ? "filled_black" : "outline"}
+          shape="pill"
+          size="large"
+          text="continue_with"
+          onSuccess={async (res) => {
+            setError("");
+            try {
+              if (res.credential) await loginWithGoogle(res.credential);
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
+          onError={() => setError("Google sign-in failed")}
+        />
+      </div>
+      {error && <p className="text-sm text-ember">{error}</p>}
+    </div>
+  );
 
-      <section className="relative mx-auto max-w-3xl px-4 pt-20 text-center">
-        <span className="inline-block rounded-full border border-zinc-200 px-3 py-1 text-xs text-zinc-500 dark:border-zinc-800">
-          Documents into illustrated audiobooks
-        </span>
-        <h1 className="mt-6 text-5xl font-semibold tracking-tighter sm:text-6xl">
-          Every page, drawn.
-          <br />
-          <span className="text-zinc-400 dark:text-zinc-500">Every word, spoken.</span>
-        </h1>
-        <p className="mx-auto mt-6 max-w-xl text-lg text-zinc-500">
-          Upload a document and read it as an illustrated book, with a narrator you choose or create.
-        </p>
-        <div className="mt-10 flex flex-col items-center gap-3">
-          <GoogleLogin
-            theme={theme === "dark" ? "filled_black" : "outline"}
-            shape="pill"
-            size="large"
-            text="continue_with"
-            onSuccess={async (res) => {
-              setError("");
-              try {
-                if (res.credential) await loginWithGoogle(res.credential);
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
-            onError={() => setError("Google sign-in failed")}
-          />
-          {error && <p className="text-sm text-red-500">{error}</p>}
+  return (
+    <div className="relative">
+      {/* ------------------------------------------------ hero: the painting */}
+      <section className="relative isolate flex h-[max(42rem,100svh)] flex-col overflow-hidden">
+        <StarryScene variant="hero" />
+        <header className="relative z-10 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4">
+          <Logo />
+          <ThemeSwitch />
+        </header>
+
+        <div className="relative z-10 mx-auto flex max-w-3xl flex-1 flex-col items-center justify-center px-4 pb-24 text-center">
+          {/* soft halo behind the words so they read over the swirls */}
+          <div className="absolute inset-x-0 top-1/2 -z-10 h-[70%] -translate-y-1/2 bg-[radial-gradient(closest-side,rgb(var(--canvas)/0.75),transparent)] blur-2xl" />
+          <span className="eyebrow rise rounded-full border border-line/20 bg-canvas/40 px-3 py-1 backdrop-blur-[2px]" style={{ ["--d" as string]: "100ms" }}>
+            An illustrated reading room
+          </span>
+          <h1 className="rise mt-7 text-5xl font-semibold leading-[0.95] tracking-[-0.04em] sm:text-7xl" style={{ ["--d" as string]: "220ms" }}>
+            Every page, painted.
+            <br />
+            <span className="bg-gradient-to-r from-[#0f2a66] via-cobalt to-[#3f7cc8] bg-clip-text text-transparent dark:from-sun dark:via-[#f8e27a] dark:to-sky">Every word, spoken.</span>
+          </h1>
+          <p className="rise mx-auto mt-6 max-w-xl text-lg text-ink/80" style={{ ["--d" as string]: "340ms" }}>
+            Upload a document and read it as an illustrated book, narrated by a voice you choose or create.
+          </p>
+          <div className="rise mt-10" style={{ ["--d" as string]: "460ms" }}>
+            {signIn}
+          </div>
+        </div>
+
+        <a href="#sample" className="eyebrow absolute bottom-28 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 text-ink/70 hover:text-ink">
+          <ArrowDown size={12} className="animate-bounce" /> Scroll
+        </a>
+      </section>
+
+      {/* ------------------------------------------------ features: floating boards */}
+      <section className="relative z-10 -mt-20 px-4">
+        <div className="mx-auto grid max-w-5xl gap-5 sm:grid-cols-3">
+          {features.map(({ icon: Icon, n, title, body }, i) => (
+            <Tilt key={title} className="rise group" style={{ ["--d" as string]: `${i * 120}ms` }}>
+              <div className="card h-full p-6 shadow-lift">
+                <div className="flex items-center justify-between" style={{ transform: "translateZ(30px)" }}>
+                  <IconTile size={48}>
+                    <Icon size={28} />
+                  </IconTile>
+                  <span className="font-mono text-xs text-muted">{n}</span>
+                </div>
+                <h3 className="mt-6 text-lg font-semibold tracking-tight" style={{ transform: "translateZ(20px)" }}>
+                  {title}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{body}</p>
+              </div>
+            </Tilt>
+          ))}
         </div>
       </section>
 
-      <section className="relative mx-auto mt-24 grid max-w-5xl gap-4 px-4 pb-24 sm:grid-cols-3">
-        {features.map(({ icon: Icon, title, body }) => (
-          <div key={title} className="card p-5">
-            <Icon size={18} className="text-zinc-400" />
-            <h3 className="mt-4 font-medium">{title}</h3>
-            <p className="mt-1 text-sm text-zinc-500">{body}</p>
-          </div>
-        ))}
+
+      {/* ------------------------------------------------ showcase: an illustrated book, open */}
+      <section id="sample" className="relative z-10 mx-auto mt-32 max-w-6xl px-4">
+        <div className="rise text-center">
+          <span className="eyebrow">From the shelf</span>
+          <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Books that paint themselves</h2>
+          <p className="mx-auto mt-4 max-w-lg text-muted">A real sample, made by Bookreader: every page illustrated in one hand, read aloud by the narrator. Press listen.</p>
+        </div>
+
+        <div className="rise mt-14" style={{ ["--d" as string]: "120ms" }}>
+          <ShowcaseBook />
+        </div>
+
+        {/* the shelf */}
+        <div className="mt-28 grid grid-cols-2 gap-x-8 gap-y-12 sm:grid-cols-4">
+          {shelf.map((b, i) => (
+            <div key={b.title} className="rise" style={{ ["--d" as string]: `${i * 90}ms` }}>
+              <Tilt max={10} className="group">
+                <Volume book={b} />
+              </Tilt>
+            </div>
+          ))}
+        </div>
       </section>
+
+      {/* ------------------------------------------------ how it works: a book whose pages turn as you scroll */}
+      <div className="mt-24">
+        <HowItWorksBook cta={signIn} />
+      </div>
+
+      <footer className="relative z-10 border-t border-line/10 py-8">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4">
+          <Logo />
+          <span className="eyebrow">Painted with care</span>
+        </div>
+      </footer>
     </div>
   );
 }

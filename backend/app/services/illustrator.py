@@ -1,46 +1,81 @@
-"""Fill a book's pages with illustrations, as fast as possible.
+"""Fill a book's pages with illustrations, as fast as possible, and animate pages on request.
 
 1. One short LLM call sets the art style, recurring elements and palette.
 2. Pages are batched (per chapter, at most BATCH pages) and every batch asks the
    LLM for its scene prompts in parallel. Batches are queued in reading order, so
    the first pages finish first.
-3. Each prompt goes straight to fal.ai FLUX schnell (about a second per image),
-   and each page is saved the moment its image is ready, so the reader sees
-   illustrations appear page by page while the user is already reading.
+3. Each prompt goes straight to the image model (ElevenLabs "Nano Banana 2" or
+   fal.ai FLUX schnell, both about a second or two), and each page is saved the
+   moment its image is ready, so illustrations appear page by page while the user
+   is already reading.
+
+Images and videos are stored under MEDIA_DIR and served from /media, because the
+providers' result URLs expire.
 """
 
 import asyncio
+import base64
 import logging
+import mimetypes
+import uuid
+from pathlib import Path
 
 import httpx
 
 from ..config import settings
 from ..db import SessionLocal
 from ..models import Book, Page
+from . import elevenlabs as el
 from . import llm
 
 log = logging.getLogger(__name__)
 
 BATCH = 8
 LLM_CONCURRENCY = 6
-IMAGE_CONCURRENCY = 8
+IMAGE_CONCURRENCY = 6
+
+IMAGE_DIR = Path(settings.media_dir) / "images"
+VIDEO_DIR = Path(settings.media_dir) / "videos"
 
 
-async def _generate_image(client: httpx.AsyncClient, prompt: str, art_style: str) -> str:
-    response = await client.post(
-        f"https://fal.run/{settings.fal_image_model}",
-        headers={"Authorization": f"Key {settings.fal_key}"},
-        json={
-            "prompt": f"{prompt}. Style: {art_style}. No text, no letters, no watermark.",
-            "image_size": "landscape_4_3",
-            "num_inference_steps": 4,
-            "num_images": 1,
-            "enable_safety_checker": True,
-        },
-        timeout=60,
-    )
-    response.raise_for_status()
-    return response.json()["images"][0]["url"]
+def images_enabled() -> bool:
+    if settings.image_provider == "fal":
+        return bool(settings.fal_key)
+    return bool(settings.elevenlabs_api_key)
+
+
+def _store(folder: Path, data: bytes, mime: str) -> str:
+    folder.mkdir(parents=True, exist_ok=True)
+    ext = mimetypes.guess_extension(mime) or ".bin"
+    if ext == ".jpe":
+        ext = ".jpg"
+    name = f"{uuid.uuid4().hex}{ext}"
+    (folder / name).write_bytes(data)
+    return f"/media/{folder.name}/{name}"
+
+
+def _full_prompt(prompt: str, art_style: str) -> str:
+    return f"{prompt}. Style: {art_style}. No text, no letters, no watermark."
+
+
+async def _generate_image(client: httpx.AsyncClient, prompt: str, art_style: str) -> tuple[str, str | None]:
+    """Returns (local URL, ElevenLabs generation id or None)."""
+    full = _full_prompt(prompt, art_style)
+    if settings.image_provider == "fal":
+        r = await client.post(
+            f"https://fal.run/{settings.fal_image_model}",
+            headers={"Authorization": f"Key {settings.fal_key}"},
+            json={"prompt": full, "image_size": "landscape_4_3", "num_inference_steps": 4,
+                  "num_images": 1, "enable_safety_checker": True},
+            timeout=60,
+        )
+        r.raise_for_status()
+        img = await client.get(r.json()["images"][0]["url"], timeout=60)
+        img.raise_for_status()
+        return _store(IMAGE_DIR, img.content, img.headers.get("content-type", "image/jpeg")), None
+
+    data, mime, generation_id = await el.generate_image(client, full)
+    return _store(IMAGE_DIR, data, mime), generation_id
 
 
 def _save_page(page_id: int, **fields) -> None:
@@ -84,18 +119,19 @@ async def illustrate_book(book_id: str) -> None:
 
     llm_gate = asyncio.Semaphore(LLM_CONCURRENCY)
     image_gate = asyncio.Semaphore(IMAGE_CONCURRENCY)
-    images_enabled = bool(settings.fal_key)
+    enabled = images_enabled()
 
     async with httpx.AsyncClient() as client:
 
         async def render(page_id: int, prompt: str) -> None:
-            if not images_enabled:
+            if not enabled:
                 _save_page(page_id, image_status="skipped")
                 return
             async with image_gate:
                 try:
-                    url = await _generate_image(client, prompt, style["art_style"])
-                    _save_page(page_id, image_url=url, image_status="ready")
+                    url, generation_id = await _generate_image(client, prompt, style["art_style"])
+                    _save_page(page_id, image_url=url, image_status="ready",
+                               image_generation_id=generation_id)
                 except Exception:
                     log.exception("image failed for page %s", page_id)
                     _save_page(page_id, image_status="failed")
@@ -135,13 +171,44 @@ async def regenerate_page(page_id: int) -> None:
         if not page:
             return
         prompt, art_style = page.scene_prompt or page.text[:300], page.book.art_style
-    if not settings.fal_key:
+    if not images_enabled():
         return
     _save_page(page_id, image_status="pending")
     async with httpx.AsyncClient() as client:
         try:
-            url = await _generate_image(client, prompt, art_style or "storybook illustration")
-            _save_page(page_id, image_url=url, image_status="ready")
+            url, generation_id = await _generate_image(client, prompt, art_style or "storybook illustration")
+            # A new picture makes the old animation stale.
+            _save_page(page_id, image_url=url, image_status="ready", image_generation_id=generation_id,
+                       video_url=None, video_status="none")
         except Exception:
             log.exception("image regenerate failed for page %s", page_id)
             _save_page(page_id, image_status="failed")
+
+
+async def animate_page(page_id: int) -> None:
+    """Turn a page's illustration into a short silent loop with ElevenLabs (Veo 3.1 Fast)."""
+    with SessionLocal() as db:
+        page = db.get(Page, page_id)
+        if not page or not page.image_url:
+            return
+        prompt = page.scene_prompt or page.text[:300]
+        art_style = page.book.art_style or "storybook illustration"
+        generation_id, image_url = page.image_generation_id, page.image_url
+
+    if generation_id:
+        start_frame = {"type": "generation", "generation_id": generation_id}
+    else:  # image came from another provider: send it inline
+        path = Path(settings.media_dir) / image_url.removeprefix("/media/")
+        mime = mimetypes.guess_type(path.name)[0] or "image/png"
+        start_frame = {"type": "inline_base64", "mime_type": mime,
+                       "content_base64": base64.b64encode(path.read_bytes()).decode()}
+
+    motion = (f"Gentle, slow cinematic motion bringing this illustration to life: {prompt}. "
+              f"Keep the {art_style} look. Subtle camera drift, no cuts, no text.")
+    async with httpx.AsyncClient() as client:
+        try:
+            data = await el.generate_video(client, motion, start_frame)
+            _save_page(page_id, video_url=_store(VIDEO_DIR, data, "video/mp4"), video_status="ready")
+        except Exception:
+            log.exception("video failed for page %s", page_id)
+            _save_page(page_id, video_status="failed")

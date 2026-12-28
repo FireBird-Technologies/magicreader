@@ -11,6 +11,8 @@ router = APIRouter(prefix="/api/billing", tags=["billing"])
 
 
 def _stripe() -> None:
+    if settings.testing:
+        raise HTTPException(404, "Billing is turned off in testing mode")
     if not (settings.stripe_secret_key and settings.stripe_price_id):
         raise HTTPException(503, "Payments are not configured yet")
     stripe.api_key = settings.stripe_secret_key

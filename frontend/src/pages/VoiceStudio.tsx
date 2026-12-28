@@ -54,17 +54,20 @@ export default function VoiceStudio() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
-      <h1 className="text-2xl font-semibold tracking-tight">Voice studio</h1>
-      <p className="mt-1 text-sm text-zinc-500">Choose who narrates your books, and how they sound.</p>
+    <div className="mx-auto max-w-6xl px-4 pb-24 pt-12">
+      <div className="rise">
+        <span className="eyebrow">The narrator</span>
+        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Voice studio</h1>
+        <p className="mt-3 text-muted">Choose who narrates your books, and how they sound.</p>
+      </div>
 
-      <div className="mt-8 inline-flex rounded-lg border border-zinc-200 p-1 dark:border-zinc-800">
+      <div className="glass rise mt-8 inline-flex rounded-minimal p-1 shadow-depth" style={{ ["--d" as string]: "120ms" }}>
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-sm transition ${
-              tab === t.id ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+            className={`flex items-center gap-2 rounded-tight px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] transition duration-300 ${
+              tab === t.id ? "bg-sun text-night shadow-[0_6px_16px_-8px_rgb(201_142_28/0.9)]" : "text-muted hover:text-ink"
             }`}
           >
             {t.icon} {t.label}
@@ -72,9 +75,9 @@ export default function VoiceStudio() {
         ))}
       </div>
 
-      {error && <p className="mt-6 text-sm text-red-500">{error}</p>}
+      {error && <p className="mt-6 text-sm text-ember">{error}</p>}
       <div className="mt-8">
-        {tab === "library" && (lib ? <LibraryTab lib={lib} reload={load} /> : !error && <Loader2 className="animate-spin text-zinc-400" />)}
+        {tab === "library" && (lib ? <LibraryTab lib={lib} reload={load} /> : !error && <Loader2 className="animate-spin text-sun" />)}
         {tab === "clone" && <CloneTab onCreated={() => { load(); setTab("library"); }} />}
         {tab === "design" && <DesignTab onCreated={() => { load(); setTab("library"); }} />}
       </div>
@@ -92,6 +95,7 @@ const SLIDERS: { key: keyof VoiceSettings; label: string; hint: string; min: num
 ];
 
 function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) {
+  const { refresh } = useAuth();
   const [selected, setSelected] = useState(lib.selected_voice_id);
   const [settings, setSettings] = useState<VoiceSettings>(lib.settings);
   const [sample, setSample] = useState("");
@@ -109,6 +113,7 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
       await api.put("/voices/selection", { voice_id: selected, settings });
       setSaving("saved");
       reload();
+      refresh(); // the reader shows the narrator's name
       setTimeout(() => setSaving("idle"), 1500);
     } catch (e) {
       setError((e as Error).message);
@@ -143,18 +148,18 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
   const VoiceRow = ({ id, name, meta, previewUrl, onDelete }: { id: string; name: string; meta: string; previewUrl?: string | null; onDelete?: () => void }) => (
     <div
       onClick={() => setSelected(id)}
-      className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 transition ${
+      className={`flex cursor-pointer items-center gap-3 rounded-minimal border px-3 py-2.5 transition duration-300 ease-out ${
         selected === id
-          ? "border-zinc-900 bg-zinc-50 dark:border-white dark:bg-zinc-900"
-          : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
+          ? "border-sun/80 bg-sun/15 shadow-lift -translate-y-0.5"
+          : "border-line/15 bg-panel/60 backdrop-blur-[12.5px] hover:-translate-y-0.5 hover:border-sun/50 hover:shadow-depth"
       }`}
     >
-      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected === id ? "border-zinc-900 bg-zinc-900 dark:border-white dark:bg-white" : "border-zinc-300 dark:border-zinc-600"}`}>
-        {selected === id && <Check size={10} className="text-white dark:text-zinc-900" />}
+      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected === id ? "border-sun bg-sun" : "border-line/40"}`}>
+        {selected === id && <Check size={10} className="text-night" />}
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{name}</p>
-        <p className="truncate text-xs capitalize text-zinc-500">{meta}</p>
+        <p className="truncate text-xs capitalize text-muted">{meta}</p>
       </div>
       {previewUrl && (
         <button
@@ -174,7 +179,7 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
             e.stopPropagation();
             onDelete();
           }}
-          className="btn-ghost !p-1.5 hover:!text-red-500"
+          className="btn-ghost !p-1.5 hover:!text-ember"
           aria-label={`Delete ${name}`}
         >
           <Trash2 size={14} />
@@ -206,17 +211,22 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
         </section>
       </div>
 
-      <aside className="card h-fit space-y-6 p-5 lg:sticky lg:top-20">
-        <h2 className="font-medium">Narration settings</h2>
-        {SLIDERS.map((s) => (
+      <aside className="card h-fit space-y-6 p-6 shadow-lift lg:sticky lg:top-24">
+        <h2 className="text-lg font-semibold tracking-tight">Narration settings</h2>
+        {!lib.full_settings && (
+          <p className="text-xs text-muted">
+            Narrating with <span className="font-mono">{lib.tts_model}</span>, which uses stability and similarity only.
+          </p>
+        )}
+        {SLIDERS.filter((s) => lib.full_settings || s.key === "stability" || s.key === "similarity_boost").map((s) => (
           <div key={s.key}>
             <div className="flex items-baseline justify-between">
               <label className="text-sm font-medium">{s.label}</label>
-              <span className="font-mono text-xs text-zinc-500">
+              <span className="font-mono text-xs text-muted">
                 {s.key === "speed" ? `${(settings[s.key] as number).toFixed(2)}x` : `${Math.round((settings[s.key] as number) * 100)}%`}
               </span>
             </div>
-            <p className="mb-2 text-xs text-zinc-500">{s.hint}</p>
+            <p className="mb-2 text-xs text-muted">{s.hint}</p>
             <input
               type="range"
               min={s.min}
@@ -227,15 +237,17 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
             />
           </div>
         ))}
+        {lib.full_settings && (
         <label className="flex items-center justify-between text-sm font-medium">
           Speaker boost
           <input
             type="checkbox"
-            className="h-4 w-4 accent-zinc-900 dark:accent-white"
+            className="h-4 w-4 accent-[#f4c430]"
             checked={settings.use_speaker_boost}
             onChange={(e) => setSettings({ ...settings, use_speaker_boost: e.target.checked })}
           />
         </label>
+        )}
 
         <div>
           <label className="label">Test line</label>
@@ -248,7 +260,7 @@ function LibraryTab({ lib, reload }: { lib: VoiceLibrary; reload: () => void }) 
           />
         </div>
 
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="text-sm text-ember">{error}</p>}
         <div className="flex gap-2">
           <button className="btn-outline flex-1" onClick={testVoice} disabled={previewing}>
             {previewing ? <Loader2 size={14} className="animate-spin" /> : playingKey === "test" ? <Pause size={14} /> : <Play size={14} />}
@@ -269,13 +281,13 @@ function ProGate({ children, what }: { children: ReactNode; what: string }) {
   const { user } = useAuth();
   if (user?.is_pro) return <>{children}</>;
   return (
-    <div className="card flex max-w-xl flex-col items-start gap-4 p-6">
-      <span className="flex h-10 w-10 items-center justify-center rounded-full border border-zinc-200 dark:border-zinc-700">
+    <div className="card flex max-w-xl flex-col items-start gap-4 p-7 shadow-lift">
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-cobalt/20 ring-1 ring-sky/50 dark:bg-cobalt/35">
         <Lock size={16} />
       </span>
       <div>
         <h2 className="font-medium">{what} is part of the paid package</h2>
-        <p className="mt-1 text-sm text-zinc-500">Upgrade to create custom narrators for your books.</p>
+        <p className="mt-1 text-sm text-muted">Upgrade to create custom narrators for your books.</p>
       </div>
       <UpgradeButton />
     </div>
@@ -336,7 +348,7 @@ function CloneTab({ onCreated }: { onCreated: () => void }) {
               e.preventDefault();
               setFiles([...files, ...Array.from(e.dataTransfer.files)].slice(0, 25));
             }}
-            className="flex cursor-pointer flex-col items-center rounded-xl border border-dashed border-zinc-300 px-6 py-10 text-center transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900/50"
+            className="flex cursor-pointer flex-col items-center rounded-minimal border-2 border-dashed border-line/25 bg-panel/60 px-6 py-10 text-center shadow-depth backdrop-blur-[12.5px] transition duration-500 hover:-translate-y-0.5 hover:border-sun/60"
           >
             <input
               ref={input}
@@ -349,14 +361,14 @@ function CloneTab({ onCreated }: { onCreated: () => void }) {
                 e.target.value = "";
               }}
             />
-            <Upload size={18} className="text-zinc-400" />
+            <Upload size={18} className="text-muted" />
             <p className="mt-3 text-sm font-medium">Add clear recordings of one speaker</p>
-            <p className="mt-1 text-xs text-zinc-500">1 to 3 minutes total works best. MP3, WAV or M4A, up to 10 MB each.</p>
+            <p className="mt-1 text-xs text-muted">1 to 3 minutes total works best. MP3, WAV or M4A, up to 10 MB each.</p>
           </div>
           {files.length > 0 && (
             <ul className="mt-3 space-y-1.5">
               {files.map((f, i) => (
-                <li key={i} className="flex items-center justify-between rounded-md bg-zinc-50 px-3 py-1.5 text-sm dark:bg-zinc-900">
+                <li key={i} className="flex items-center justify-between rounded-tight bg-panel/70 px-3 py-1.5 text-sm backdrop-blur-[2px]">
                   <span className="truncate">{f.name}</span>
                   <button className="btn-ghost !p-1" onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label="Remove sample">
                     <Trash2 size={13} />
@@ -368,17 +380,17 @@ function CloneTab({ onCreated }: { onCreated: () => void }) {
         </div>
 
         <label className="flex items-center gap-3 text-sm">
-          <input type="checkbox" className="h-4 w-4 accent-zinc-900 dark:accent-white" checked={denoise} onChange={(e) => setDenoise(e.target.checked)} />
+          <input type="checkbox" className="h-4 w-4 accent-[#f4c430]" checked={denoise} onChange={(e) => setDenoise(e.target.checked)} />
           Remove background noise
         </label>
         <label className="flex items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-zinc-900 dark:accent-white" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span className="text-zinc-600 dark:text-zinc-400">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#f4c430]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+          <span className="text-muted">
             This is my own voice, or I have the speaker's permission to clone it.
           </span>
         </label>
 
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="text-sm text-ember">{error}</p>}
         <div>
           <button className="btn-primary" onClick={submit} disabled={busy || !name.trim() || !files.length || !consent}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />}
@@ -449,7 +461,7 @@ function DesignTab({ onCreated }: { onCreated: () => void }) {
           />
           <div className="mt-2 flex flex-wrap gap-2">
             {IDEAS.map((idea) => (
-              <button key={idea} onClick={() => setDescription(idea)} className="rounded-full border border-zinc-200 px-3 py-1 text-xs text-zinc-500 transition hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-white">
+              <button key={idea} onClick={() => setDescription(idea)} className="rounded-full border border-line/20 bg-panel/50 px-3 py-1 text-xs text-muted backdrop-blur-[2px] transition hover:border-sun/60 hover:text-ink">
                 {idea.slice(0, 42)}...
               </button>
             ))}
@@ -470,8 +482,8 @@ function DesignTab({ onCreated }: { onCreated: () => void }) {
                 <div
                   key={p.generated_voice_id}
                   onClick={() => setChosen(p.generated_voice_id)}
-                  className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-3 transition ${
-                    chosen === p.generated_voice_id ? "border-zinc-900 bg-zinc-50 dark:border-white dark:bg-zinc-900" : "border-zinc-200 dark:border-zinc-800"
+                  className={`flex cursor-pointer items-center gap-3 rounded-minimal border px-3 py-3 transition duration-300 ${
+                    chosen === p.generated_voice_id ? "border-sun/80 bg-sun/15 shadow-lift -translate-y-0.5" : "border-zinc-200 dark:border-zinc-800"
                   }`}
                 >
                   <button
@@ -497,7 +509,7 @@ function DesignTab({ onCreated }: { onCreated: () => void }) {
             </div>
           </div>
         )}
-        {error && <p className="text-sm text-red-500">{error}</p>}
+        {error && <p className="text-sm text-ember">{error}</p>}
       </div>
     </ProGate>
   );

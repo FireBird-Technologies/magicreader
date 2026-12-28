@@ -1,4 +1,4 @@
-const TOKEN_KEY = "folio_token";
+const TOKEN_KEY = "bookreader_token";
 
 export const tokenStore = {
   get: () => localStorage.getItem(TOKEN_KEY),
@@ -30,7 +30,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
     }
     if (res.status === 401) {
       tokenStore.clear();
-      window.dispatchEvent(new Event("folio:logout"));
+      window.dispatchEvent(new Event("bookreader:logout"));
     }
     throw new ApiError(res.status, message);
   }
@@ -56,6 +56,8 @@ export type User = {
   name: string;
   picture: string;
   is_pro: boolean;
+  testing: boolean;
+  voice: { voice_id: string; name: string; model: string };
   limits: { free_book_limit: number; free_audio_pages: number };
 };
 
@@ -67,6 +69,8 @@ export type BookPage = {
   image_url: string | null;
   image_status: "pending" | "ready" | "failed" | "skipped";
   scene_prompt: string;
+  video_url: string | null;
+  video_status: "none" | "pending" | "ready" | "failed";
 };
 
 export type BookSummary = {
@@ -96,6 +100,8 @@ export type PremadeVoice = { voice_id: string; name: string; preview_url: string
 export type MyVoice = { voice_id: string; name: string; kind: "cloned" | "designed" };
 export type VoiceLibrary = {
   selected_voice_id: string;
+  tts_model: string;
+  full_settings: boolean;
   settings: VoiceSettings;
   premade: PremadeVoice[];
   mine: MyVoice[];

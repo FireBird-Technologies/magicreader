@@ -2,48 +2,200 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ------------------------------------------------------------------
+   Palettes. Light = "Wheatfield" daylight, dark = "Starry Night".
+   Values are "r g b" so Tailwind can add alpha (bg-ink/10 etc).
+   ------------------------------------------------------------------ */
+:root {
+  --canvas: 243 234 214;    /* raw linen canvas */
+  --canvas-2: 233 220 192;
+  --ink: 20 33 74;          /* prussian ink */
+  --muted: 96 99 112;
+  --panel: 250 245 232;
+  --line: 20 33 74;
+  --sun: 244 196 48;        /* chrome yellow */
+  --ochre: 27 58 128;    /* deep blue accent (was ochre) */
+  --cobalt: 31 78 156;
+  --sky: 111 168 220;
+  --cypress: 30 52 36;
+  --ember: 194 66 41;       /* vermilion */
+  --paper: 251 246 234;
+  --paper-ink: 33 36 52;
+
+  --shadow-depth:
+    0 1px 0 rgb(255 255 255 / 0.6) inset,
+    0 1px 2px rgb(10 20 60 / 0.08),
+    0 8px 20px -8px rgb(10 20 60 / 0.18),
+    0 30px 60px -30px rgb(30 30 70 / 0.35);
+  --shadow-lift:
+    0 2px 4px rgb(10 20 60 / 0.1),
+    0 18px 36px -12px rgb(10 20 60 / 0.28),
+    0 60px 90px -40px rgb(30 30 70 / 0.45);
+  --shadow-float:
+    0 40px 80px -30px rgb(20 20 60 / 0.55),
+    0 20px 40px -20px rgb(10 20 60 / 0.35);
+  --grain-opacity: 0.22;
+  --grain-blend: multiply;
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: 5 11 31;        /* deep night ultramarine */
+  --canvas-2: 9 19 48;
+  --ink: 240 232 210;       /* moonlit cream */
+  --muted: 156 167 196;
+  --panel: 10 21 54;
+  --line: 170 190 235;
+  --sun: 244 196 48;
+  --ochre: 120 165 225;
+  --cobalt: 44 92 172;
+  --sky: 120 170 225;
+  --cypress: 14 26 22;
+  --ember: 236 110 80;
+  --paper: 12 22 52;
+  --paper-ink: 232 225 205;
+
+  --shadow-depth:
+    0 1px 0 rgb(255 255 255 / 0.05) inset,
+    0 2px 4px rgb(0 0 0 / 0.25),
+    0 12px 28px -10px rgb(0 0 0 / 0.5),
+    0 40px 80px -30px rgb(0 0 0 / 0.7);
+  --shadow-lift:
+    0 2px 6px rgb(0 0 0 / 0.3),
+    0 24px 48px -14px rgb(0 0 0 / 0.6),
+    0 70px 100px -40px rgb(0 0 10 / 0.85);
+  --shadow-float:
+    0 50px 100px -30px rgb(0 0 0 / 0.85),
+    0 20px 40px -20px rgb(0 0 0 / 0.6);
+  --grain-opacity: 0.16;
+  --grain-blend: overlay;
+  color-scheme: dark;
+}
+
 @layer base {
   html {
-    @apply bg-white text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    @apply bg-canvas text-ink antialiased;
     font-feature-settings: "ss01", "cv11";
   }
+  body {
+    min-height: 100vh;
+  }
+  /* Canvas weave + paint grain over everything, like an oil on linen */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: var(--grain-blend);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .32  0 0 0 0 .38  0 0 0 0 .55  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+      repeating-linear-gradient(0deg, rgb(0 0 0 / 0.025) 0 1px, transparent 1px 3px),
+      repeating-linear-gradient(90deg, rgb(0 0 0 / 0.025) 0 1px, transparent 1px 3px);
+  }
   ::selection {
-    @apply bg-zinc-900 text-white dark:bg-white dark:text-zinc-900;
+    background: rgb(var(--sun));
+    color: #0a1330;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--sun));
+    outline-offset: 2px;
   }
 }
 
 @layer components {
+  .eyebrow {
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-muted;
+  }
+
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition
-      disabled:cursor-not-allowed disabled:opacity-50;
+    @apply relative inline-flex items-center justify-center gap-2 rounded-minimal px-4 py-2 text-sm font-medium
+      transition duration-300 ease-out disabled:cursor-not-allowed disabled:opacity-50;
+    isolation: isolate;
   }
+  /* A swatch of chrome yellow with a brushed, uneven edge */
   .btn-primary {
-    @apply btn bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200;
+    @apply btn text-night hover:-translate-y-px active:translate-y-0;
   }
+  .btn-primary::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 3px;
+    background:
+      repeating-linear-gradient(100deg, rgb(255 255 255 / 0.14) 0 2px, transparent 2px 7px),
+      linear-gradient(180deg, #f8d659, rgb(var(--sun)) 55%, #e0a91c);
+    filter: url(#brush);
+    box-shadow: 0 6px 16px -6px rgb(201 142 28 / 0.7);
+    transition: box-shadow 0.3s;
+  }
+  .btn-primary:hover::before {
+    box-shadow: 0 10px 24px -8px rgb(201 142 28 / 0.9);
+  }
+
   .btn-ghost {
-    @apply btn text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white;
+    @apply btn text-muted hover:bg-ink/[0.07] hover:text-ink;
   }
   .btn-outline {
-    @apply btn border border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900;
+    @apply btn border border-line/25 bg-panel/50 text-ink backdrop-blur-[2px] hover:border-sun/70 hover:bg-panel/80;
   }
+
+  /* Glass board floating over the painting */
   .card {
-    @apply rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900/60;
+    @apply rounded-minimal border border-line/15 bg-panel/75 shadow-depth backdrop-blur-[12.5px];
+  }
+  .glass {
+    @apply border border-line/15 bg-panel/55 backdrop-blur-[12.5px];
   }
   .input {
-    @apply w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm outline-none transition
-      placeholder:text-zinc-400 focus:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-950 dark:focus:border-zinc-600;
+    @apply w-full rounded-minimal border border-line/20 bg-canvas/60 px-3 py-2 text-sm text-ink outline-none transition
+      placeholder:text-muted/70 focus:border-sun/80 focus:bg-canvas/90;
   }
   .label {
-    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-zinc-500;
+    @apply eyebrow mb-2 block;
+  }
+  .notice {
+    @apply flex items-center justify-between gap-4 rounded-minimal border border-sun/40 bg-sun/10 px-4 py-2.5 text-sm text-ink backdrop-blur-[2px];
+  }
+  .notice-error {
+    @apply flex items-center justify-between gap-4 rounded-minimal border border-ember/40 bg-ember/10 px-4 py-2.5 text-sm text-ink backdrop-blur-[2px];
+  }
+
+  /* Staggered entrance, as slow and soft as a brushstroke */
+  .rise {
+    @apply animate-rise;
+    animation-delay: var(--d, 0ms);
+    animation-play-state: paused;
+  }
+  .rise.in {
+    animation-play-state: running;
   }
 }
 
+/* Every UI icon reads as if painted: thicker round strokes with brushed edges */
+svg.lucide {
+  filter: url(#brush-icon);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 input[type="range"] {
-  @apply h-1.5 w-full cursor-pointer appearance-none rounded-full bg-zinc-200 dark:bg-zinc-800;
+  @apply h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink/15;
 }
 input[type="range"]::-webkit-slider-thumb {
-  @apply h-4 w-4 appearance-none rounded-full bg-zinc-900 dark:bg-white;
+  @apply h-4 w-4 appearance-none rounded-full border-2 border-night/40 bg-sun shadow;
 }
 input[type="range"]::-moz-range-thumb {
-  @apply h-4 w-4 rounded-full border-0 bg-zinc-900 dark:bg-white;
+  @apply h-4 w-4 rounded-full border-2 border-night/40 bg-sun;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise,
+  .animate-page-in,
+  .animate-twinkle,
+  .animate-swirl {
+    animation: none !important;
+  }
 }

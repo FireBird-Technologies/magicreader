@@ -2,6 +2,8 @@ import { Loader2, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { UpgradeButton } from "../components/Shell";
+import { Tilt } from "../components/Tilt";
+import { Volume } from "../components/Volume";
 import { api, ApiError, type Book, type BookSummary } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -66,14 +68,14 @@ export default function Library() {
   const atLimit = !user?.is_pro && (books?.length ?? 0) >= (user?.limits.free_book_limit ?? 1);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Your books</h1>
-          <p className="mt-1 text-sm text-zinc-500">Upload a document and start reading straight away. Illustrations fill in as you go.</p>
-        </div>
+    <div className="mx-auto max-w-6xl px-4 pb-24 pt-12">
+      <div className="rise">
+        <span className="eyebrow">Your shelf</span>
+        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Books</h1>
+        <p className="mt-3 max-w-lg text-muted">Upload a document and start reading straight away. The illustrations paint themselves in as you go.</p>
       </div>
 
+      {/* the empty canvas on the easel */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -87,12 +89,12 @@ export default function Library() {
           if (file && !uploading) upload(file);
         }}
         onClick={() => !uploading && input.current?.click()}
-        className={`mt-8 flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-14 text-center transition ${
-          dragging
-            ? "border-zinc-900 bg-zinc-50 dark:border-white dark:bg-zinc-900"
-            : "border-zinc-300 hover:border-zinc-400 hover:bg-zinc-50/60 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-900/40"
+        className={`rise group relative mt-10 cursor-pointer overflow-hidden rounded-minimal border-2 border-dashed px-6 py-16 text-center shadow-depth backdrop-blur-[12.5px] transition duration-500 ease-out ${
+          dragging ? "scale-[1.01] border-sun bg-sun/15" : "border-line/25 bg-panel/60 hover:-translate-y-0.5 hover:border-sun/60 hover:shadow-lift"
         }`}
+        style={{ ["--d" as string]: "120ms" }}
       >
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgb(var(--sky)/0.35),transparent_65%)] transition-transform duration-700 group-hover:scale-125" />
         <input
           ref={input}
           type="file"
@@ -105,70 +107,55 @@ export default function Library() {
           }}
         />
         {uploading ? (
-          <>
-            <Loader2 className="animate-spin text-zinc-400" />
+          <div className="relative">
+            <Loader2 className="mx-auto animate-spin text-sun" />
             <p className="mt-4 font-medium">Binding "{uploading}"...</p>
-            <p className="mt-1 text-sm text-zinc-500">Splitting it into chapters and pages</p>
-          </>
+            <p className="mt-1 text-sm text-muted">Splitting it into chapters and pages</p>
+          </div>
         ) : (
-          <>
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-zinc-200 dark:border-zinc-700">
+          <div className="relative">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cobalt/20 text-ink ring-1 ring-sky/50 dark:bg-cobalt/35 transition duration-500 group-hover:scale-110">
               <Upload size={18} />
             </span>
-            <p className="mt-4 font-medium">Drop a document, or click to choose one</p>
-            <p className="mt-1 text-sm text-zinc-500">PDF, DOCX, TXT or Markdown</p>
-            {atLimit && <p className="mt-3 text-xs text-amber-600 dark:text-amber-400">Free plan: {user?.limits.free_book_limit} book. Upgrade for unlimited books.</p>}
-          </>
+            <p className="mt-5 text-lg font-medium tracking-tight">Drop a document, or click to choose one</p>
+            <p className="eyebrow mt-2">PDF · DOCX · TXT · Markdown</p>
+            {atLimit && (
+              <p className="mt-4 text-xs text-cobalt dark:text-sun">
+                Free plan: {user?.limits.free_book_limit} book. Upgrade for unlimited books.
+              </p>
+            )}
+          </div>
         )}
       </div>
 
       {error && (
-        <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+        <div className="notice-error mt-4">
           <span>{error.message}</span>
           {error.upgrade && <UpgradeButton />}
         </div>
       )}
 
-      <div className="mt-10 grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
+      <div className="mt-14 grid grid-cols-2 gap-x-8 gap-y-12 sm:grid-cols-3 lg:grid-cols-4">
         {books === null &&
-          Array.from({ length: 4 }, (_, i) => <div key={i} className="aspect-[3/4] animate-pulse rounded-xl bg-zinc-100 dark:bg-zinc-900" />)}
-        {books?.map((b) => {
-          const progress = b.page_count ? Math.round((b.illustrated / b.page_count) * 100) : 0;
-          return (
-            <div key={b.id} className="group relative">
+          Array.from({ length: 4 }, (_, i) => <div key={i} className="aspect-[3/4] animate-pulse rounded-minimal bg-ink/10" />)}
+        {books?.map((b, i) => (
+          <div key={b.id} className="rise relative" style={{ ["--d" as string]: `${Math.min(i, 8) * 70}ms` }}>
+            <Tilt max={10} className="group">
               <Link to={`/book/${b.id}`} className="block">
-                <div
-                  className="relative aspect-[3/4] overflow-hidden rounded-xl border border-zinc-200 shadow-sm transition group-hover:-translate-y-0.5 group-hover:shadow-md dark:border-zinc-800"
-                  style={{
-                    background: `linear-gradient(160deg, ${b.palette[0] ?? "#27272a"}, ${b.palette[2] ?? "#52525b"})`,
-                  }}
-                >
-                  {b.cover_url && <img src={b.cover_url} alt="" className="absolute inset-0 h-full w-full object-cover animate-fade-in" />}
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-4 pt-12">
-                    <h3 className="line-clamp-3 font-semibold leading-snug text-white">{b.title}</h3>
-                    <p className="mt-1 text-xs text-white/70">
-                      {b.page_count} pages · {b.chapters.length} chapters
-                    </p>
-                  </div>
-                  {b.status === "illustrating" && (
-                    <div className="absolute inset-x-0 top-0 h-1 bg-black/20">
-                      <div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} />
-                    </div>
-                  )}
-                </div>
+                <Volume book={b} />
               </Link>
-              <button
-                onClick={() => remove(b.id)}
-                aria-label="Delete book"
-                className="absolute right-2 top-3 rounded-md bg-black/40 p-1.5 text-white opacity-0 backdrop-blur transition hover:bg-black/60 group-hover:opacity-100"
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          );
-        })}
+            </Tilt>
+            <button
+              onClick={() => remove(b.id)}
+              aria-label="Delete book"
+              className="absolute right-3 top-3 z-10 rounded-tight bg-black/45 p-1.5 text-white opacity-0 backdrop-blur transition hover:bg-ember [div:hover>&]:opacity-100"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        ))}
       </div>
-      {books?.length === 0 && <p className="mt-2 text-center text-sm text-zinc-500">No books yet.</p>}
+      {books?.length === 0 && <p className="mt-2 text-center text-sm text-muted">No books on the shelf yet.</p>}
     </div>
   );
 }

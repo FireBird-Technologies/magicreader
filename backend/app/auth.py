@@ -31,7 +31,12 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def has_paid_plan(user: User) -> bool:
+    """In TESTING mode every user is treated as paid."""
+    return settings.testing or user.is_pro
+
+
 def require_pro(user: User = Depends(get_current_user)) -> User:
-    if not user.is_pro:
+    if not has_paid_plan(user):
         raise HTTPException(402, "This feature is part of the paid package")
     return user

@@ -1,13 +1,12 @@
-# Folio: illustrated, narrated books
+# Bookreader: illustrated, narrated books
 
 Upload a document (PDF, DOCX, TXT, Markdown) and read it as an illustrated book with an
-ElevenLabs narrator. Placeholder brand name "Folio" lives in `frontend/src/components/Shell.tsx`
-and `frontend/index.html`.
+ElevenLabs narrator, styled after Van Gogh: a live brushstroke sky, Starry Night by dark and Wheatfield by day.
 
 ## Stack
 
 - **frontend/**: Vite, React, TypeScript, Tailwind, Geist (via Fontsource), Google sign-in, dark/light switch
-- **backend/**: FastAPI, SQLAlchemy (SQLite by default), DSPy with one LLM (GLM by default), fal.ai FLUX schnell for images, ElevenLabs, Stripe
+- **backend/**: FastAPI, SQLAlchemy (SQLite by default), DSPy with one LLM (`glm-5.4` on Z.ai), ElevenLabs for narration (`eleven_v4`), voice design (`eleven_ttv_v4`), illustrations (`gemini-3.1-flash-image`) and page videos (`veo-3.1-fast-generate-001`), Stripe. fal.ai FLUX schnell is an optional image provider (`IMAGE_PROVIDER=fal`).
 
 ## Menus
 
@@ -20,10 +19,28 @@ and `frontend/index.html`.
 2. Each page shows artwork generated in the browser from the book's palette while the real image is drawn.
 3. In the background: one DSPy call sets the art style, recurring characters and palette for the whole book;
    pages are then batched per chapter and scene prompts for all batches are written in parallel;
-   each prompt goes straight to FLUX schnell (about 1 s) and each page is saved the moment it is ready.
+   each prompt goes straight to the image model (ElevenLabs Nano Banana 2, about 1 to 2 s) and each page is saved the moment it is ready.
    The reader polls and fades images in page by page.
 
-Without `FAL_KEY` the app still works; pages keep the generated palette artwork.
+Without a working image provider the app still works; pages keep the generated palette artwork.
+
+Generated images and videos are downloaded into `backend/media/` and served from `/media`,
+because ElevenLabs result links expire after about an hour.
+
+## Page videos
+
+Paid users can hover a page illustration and press **Animate**. The illustration becomes the start
+frame of a short silent Veo 3.1 Fast clip (`VIDEO_DURATION_SECS`, 4/6/8) that loops on the page
+while the narration plays. Video jobs take a minute or more and cost noticeably more than images.
+
+The ElevenLabs Image & Video API needs an ElevenLabs **Pro plan or above**, and the API key needs the
+**Image & Video** (or Flows) permission.
+
+## Eleven v4 note
+
+`eleven_v4` uses only Stability and Similarity; the Voice studio hides Style, Speed and Speaker boost
+while it is the narration model. Set `ELEVENLABS_TTS_MODEL=eleven_multilingual_v2` (or another older
+model) to get those controls back.
 
 ## Run locally
 

@@ -31,6 +31,7 @@ class User(Base):
     is_pro: Mapped[bool] = mapped_column(Boolean, default=False)
     stripe_customer_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    voice_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     voice_settings: Mapped[dict] = mapped_column(JSON, default=lambda: dict(DEFAULT_VOICE_SETTINGS))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
@@ -67,6 +68,11 @@ class Page(Base):
     image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     # pending -> ready | failed | skipped (no image provider configured)
     image_status: Mapped[str] = mapped_column(String(20), default="pending")
+    # ElevenLabs generation id of the image, reused as the video's start frame
+    image_generation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    video_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    # none -> pending -> ready | failed
+    video_status: Mapped[str] = mapped_column(String(20), default="none")
 
     book: Mapped[Book] = relationship(back_populates="pages")
 

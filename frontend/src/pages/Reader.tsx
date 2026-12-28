@@ -1,12 +1,13 @@
-import { ArrowLeft, ChevronLeft, ChevronRight, List, Loader2, Pause, Play, RefreshCw, Settings2 } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Clapperboard, List, Loader2, Pause, Play, RefreshCw, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { PageArt } from "../components/PageArt";
+import { VoiceSwirlIcon } from "../components/VGIcons";
 import { UpgradeButton } from "../components/Shell";
 import { api, ApiError, type Book } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-const progressKey = (id: string) => `folio_progress_${id}`;
+const progressKey = (id: string) => `bookreader_progress_${id}`;
 
 export default function Reader() {
   const { id = "" } = useParams();
@@ -39,11 +40,13 @@ export default function Reader() {
   }, [load]);
 
   const stillDrawing = book && (book.status === "illustrating" || book.pages.some((p) => p.image_status === "pending"));
+  const stillAnimating = book?.pages.some((p) => p.video_status === "pending");
   useEffect(() => {
-    if (!stillDrawing) return;
-    const timer = setTimeout(load, 1500);
+    if (!stillDrawing && !stillAnimating) return;
+    // Videos take minutes, so poll slower when only they are pending.
+    const timer = setTimeout(load, stillDrawing ? 1500 : 6000);
     return () => clearTimeout(timer);
-  }, [book, stillDrawing, load]);
+  }, [book, stillDrawing, stillAnimating, load]);
 
   const count = book?.pages.length ?? 0;
   const safeIndex = Math.min(index, Math.max(count - 1, 0));
@@ -170,12 +173,28 @@ export default function Reader() {
     });
   };
 
+  const [artError, setArtError] = useState<{ message: string; upgrade?: boolean } | null>(null);
+  const animate = async () => {
+    if (!book || !page) return;
+    setArtError(null);
+    try {
+      await api.post(`/books/${book.id}/pages/${page.index}/animate`);
+      setBook({
+        ...book,
+        pages: book.pages.map((p) => (p.index === page.index ? { ...p, video_status: "pending" } : p)),
+      });
+    } catch (e) {
+      const err = e as ApiError;
+      setArtError({ message: err.message, upgrade: err.status === 402 });
+    }
+  };
+
   // ---------------------------------------------------------------- render
-  if (loadError) return <p className="p-10 text-center text-sm text-red-500">{loadError}</p>;
+  if (loadError) return <p className="p-10 text-center text-sm text-ember">{loadError}</p>;
   if (!book || !page) {
     return (
       <div className="flex h-[70vh] items-center justify-center">
-        <Loader2 className="animate-spin text-zinc-400" />
+        <Loader2 className="animate-spin text-sun" />
       </div>
     );
   }
@@ -183,21 +202,23 @@ export default function Reader() {
   const chapterStart = safeIndex === 0 || book.pages[safeIndex - 1].chapter_index !== page.chapter_index;
   const chapterFirstPage = (ci: number) => book.pages.find((p) => p.chapter_index === ci)?.index ?? 0;
   const illustrated = book.pages.filter((p) => p.image_status !== "pending").length;
+  const overlayBtn =
+    "flex items-center gap-1.5 rounded-tight border border-white/15 bg-black/45 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#fbf3dc] backdrop-blur transition hover:bg-black/70";
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
-      {/* toolbar */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Link to="/library" className="btn-ghost !px-2" aria-label="Back to library">
+    <div className="mx-auto max-w-6xl px-4 pb-16 pt-8">
+      {/* toolbar, floating glass */}
+      <div className="glass rise relative z-30 flex flex-wrap items-center gap-3 rounded-minimal p-2 shadow-depth">
+        <Link to="/library" className="btn-ghost !px-2.5" aria-label="Back to library">
           <ArrowLeft size={16} />
         </Link>
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-semibold tracking-tight">{book.title}</h1>
-          <p className="truncate text-xs text-zinc-500">
+          <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
             {page.chapter_title}
             {stillDrawing && (
-              <span className="ml-2 inline-flex items-center gap-1">
-                · <Loader2 size={10} className="animate-spin" /> illustrating {illustrated}/{count}
+              <span className="ml-2 inline-flex items-center gap-1 text-cobalt dark:text-sun">
+                · <Loader2 size={10} className="animate-spin" /> painting {illustrated}/{count}
               </span>
             )}
           </p>
@@ -208,7 +229,7 @@ export default function Reader() {
             <List size={15} /> Chapters
           </button>
           {tocOpen && (
-            <div className="card absolute right-0 top-full z-20 mt-2 max-h-80 w-72 overflow-y-auto p-1 shadow-lg">
+            <div data-lenis-prevent className="card absolute right-0 top-full z-40 mt-2 max-h-80 w-72 overflow-y-auto p-1 shadow-float">
               {book.chapters.map((title, ci) => (
                 <button
                   key={ci}
@@ -216,11 +237,11 @@ export default function Reader() {
                     go(chapterFirstPage(ci));
                     setTocOpen(false);
                   }}
-                  className={`block w-full truncate rounded-md px-3 py-2 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                    ci === page.chapter_index ? "font-medium" : "text-zinc-500"
+                  className={`block w-full truncate rounded-tight px-3 py-2 text-left text-sm transition hover:bg-ink/[0.07] ${
+                    ci === page.chapter_index ? "font-medium text-ink" : "text-muted"
                   }`}
                 >
-                  <span className="mr-2 font-mono text-xs text-zinc-400">{String(ci + 1).padStart(2, "0")}</span>
+                  <span className="mr-2 font-mono text-xs text-sun">{String(ci + 1).padStart(2, "0")}</span>
                   {title}
                 </button>
               ))}
@@ -228,82 +249,129 @@ export default function Reader() {
           )}
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg border border-zinc-200 p-1 dark:border-zinc-800">
-          <button className="btn-primary !px-3 !py-1.5" onClick={togglePlay} aria-label={playing ? "Pause narration" : "Play narration"}>
+        {/* who is reading */}
+        <Link
+          to="/voice"
+          title="Change narrator"
+          className="group hidden items-center gap-2.5 rounded-minimal border border-line/15 bg-canvas/40 py-1 pl-1 pr-3 transition hover:border-sun/50 md:flex"
+        >
+          <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_30%,#2552a6,#0a1a48)] ring-1 ring-sky/40">
+            {playing && <span className="absolute -inset-1 animate-swirl rounded-full border-2 border-dashed border-sun/60 [animation-duration:8s]" />}
+            <VoiceSwirlIcon size={20} />
+          </span>
+          <span className="leading-tight">
+            <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-muted">{playing ? "Reading now" : "Narrator"}</span>
+            <span className="block text-sm font-medium">{user?.voice?.name ?? "George"}</span>
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-1">
+          <button className="btn-primary !px-4" onClick={togglePlay} aria-label={playing ? "Pause narration" : "Play narration"}>
             {audioLoading ? <Loader2 size={15} className="animate-spin" /> : playing ? <Pause size={15} /> : <Play size={15} />}
             {playing ? "Pause" : "Listen"}
           </button>
-          <Link to="/voice" className="btn-ghost !px-2 !py-1.5" aria-label="Voice settings" title="Voice settings">
+          <Link to="/voice" className="btn-ghost !px-2.5" aria-label="Voice settings" title="Voice settings">
             <Settings2 size={15} />
           </Link>
         </div>
       </div>
 
       {audioError && (
-        <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="notice mt-4">
           <span>{audioError.message}</span>
           {audioError.upgrade && <UpgradeButton />}
         </div>
       )}
 
-      {/* the spread */}
-      <div className="mt-6 overflow-hidden rounded-2xl border border-zinc-200 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.35)] dark:border-zinc-800">
-        <div key={safeIndex} className="grid animate-page-in lg:h-[min(76vh,700px)] lg:grid-cols-2">
-          <div className="group relative aspect-[4/3] lg:aspect-auto">
-            <PageArt key={`${page.index}-${page.image_url}`} page={page} palette={book.palette} className="h-full w-full" />
-            {(page.image_status === "ready" || page.image_status === "failed") && (
-              <button
-                onClick={regenerate}
-                title="Redraw this illustration"
-                className="absolute right-3 top-3 rounded-md bg-black/40 p-1.5 text-white opacity-0 backdrop-blur transition hover:bg-black/60 group-hover:opacity-100"
-              >
-                <RefreshCw size={14} />
-              </button>
-            )}
-          </div>
+      {artError && (
+        <div className="notice mt-4">
+          <span>{artError.message}</span>
+          {artError.upgrade && <UpgradeButton />}
+        </div>
+      )}
 
-          <article className="relative flex flex-col bg-paper-light dark:bg-paper-dark lg:border-l lg:border-zinc-200 lg:dark:border-zinc-800">
-            <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-8 bg-gradient-to-r from-black/[0.06] to-transparent lg:block" />
-            <div className="flex-1 overflow-y-auto px-8 py-10 sm:px-12">
-              {chapterStart && (
-                <header className="mb-8">
-                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-zinc-400">
-                    Chapter {page.chapter_index + 1}
-                  </p>
-                  <h2 className="mt-2 text-2xl font-semibold tracking-tight">{page.chapter_title}</h2>
-                </header>
-              )}
-              <div className="space-y-5 text-[17px] leading-[1.75] text-zinc-800 dark:text-zinc-300">
-                {page.text.split("\n\n").map((para, i) => (
-                  <p key={i} className={i === 0 && chapterStart ? "first-letter:float-left first-letter:mr-2 first-letter:text-5xl first-letter:font-semibold first-letter:leading-[0.9]" : ""}>
-                    {para}
-                  </p>
-                ))}
+      {/* the open book, resting on the table */}
+      <div className="relative mt-8 [perspective:2200px]">
+        {/* contact shadow under the book */}
+        <div className="pointer-events-none absolute inset-x-[6%] -bottom-6 h-16 rounded-[50%] bg-black/50 blur-2xl" />
+        <div
+          className="relative overflow-hidden rounded-minimal shadow-float ring-1 ring-black/10"
+          style={{ boxShadow: "var(--shadow-float), 0 0 0 6px rgb(var(--canvas-2)), 0 0 0 7px rgb(var(--line)/.15)" }}
+        >
+          <div key={safeIndex} className="grid origin-left animate-page-in lg:h-[min(76vh,700px)] lg:grid-cols-2">
+            <div className="group relative aspect-[4/3] lg:aspect-auto">
+              <PageArt key={`${page.index}-${page.image_url}`} page={page} palette={book.palette} className="h-full w-full" />
+              <div className="absolute right-3 top-3 z-30 flex gap-1.5 opacity-0 transition duration-300 group-hover:opacity-100">
+                {page.image_status === "ready" && page.video_status !== "pending" && (
+                  <button onClick={animate} title={page.video_status === "ready" ? "Animate again" : "Animate this page"} className={overlayBtn}>
+                    <Clapperboard size={13} /> Animate
+                  </button>
+                )}
+                {(page.image_status === "ready" || page.image_status === "failed") && page.video_status !== "pending" && (
+                  <button onClick={regenerate} title="Redraw this illustration" className={overlayBtn}>
+                    <RefreshCw size={13} />
+                  </button>
+                )}
               </div>
+              {/* the gutter: the page curves down into the binding */}
+              <div className="pointer-events-none absolute inset-y-0 right-0 z-20 hidden w-16 bg-gradient-to-l from-black/45 to-transparent lg:block" />
             </div>
-            <footer className="flex items-center justify-between border-t border-zinc-200/70 px-8 py-3 font-mono text-xs text-zinc-400 dark:border-zinc-800 sm:px-12">
-              <span>{book.title}</span>
-              <span>
-                {safeIndex + 1} / {count}
-              </span>
-            </footer>
-          </article>
+
+            <article
+              className="relative flex flex-col bg-paper text-paper-ink"
+              style={{
+                backgroundImage:
+                  "radial-gradient(120% 100% at 0% 50%, rgb(0 0 0 / .10), transparent 30%), radial-gradient(80% 60% at 100% 0%, rgb(var(--sun) / .10), transparent 60%)",
+              }}
+            >
+              <div className="pointer-events-none absolute inset-y-0 left-0 hidden w-10 bg-gradient-to-r from-black/25 to-transparent lg:block" />
+              <div data-lenis-prevent className="relative flex-1 overflow-y-auto px-8 py-10 sm:px-14 sm:py-14">
+                {chapterStart && (
+                  <header className="mb-9">
+                    {!/^chapter\b/i.test(page.chapter_title) && <p className="eyebrow !text-cobalt dark:!text-sun">Chapter {page.chapter_index + 1}</p>}
+                    <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.025em]">{page.chapter_title}</h2>
+                    <svg viewBox="0 0 200 12" className="mt-4 h-3 w-40" aria-hidden>
+                      <path d="M2,8 C40,2 70,11 110,6 C140,3 170,9 198,5" fill="none" stroke="rgb(var(--sun))" strokeWidth="3" strokeLinecap="round" filter="url(#brush)" />
+                    </svg>
+                  </header>
+                )}
+                <div className="space-y-5 text-[17.5px] leading-[1.8] text-paper-ink/90">
+                  {page.text.split("\n\n").map((para, i) => (
+                    <p
+                      key={i}
+                      className={
+                        i === 0 && chapterStart
+                          ? "first-letter:float-left first-letter:mr-3 first-letter:mt-1 first-letter:text-6xl first-letter:font-semibold first-letter:leading-[0.8] first-letter:text-cobalt dark:first-letter:text-sun"
+                          : ""
+                      }
+                    >
+                      {para}
+                    </p>
+                  ))}
+                </div>
+              </div>
+              <footer className="relative flex items-center justify-between border-t border-paper-ink/10 px-8 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 sm:px-14">
+                <span className="truncate">{book.title}</span>
+                <span>
+                  {safeIndex + 1} / {count}
+                </span>
+              </footer>
+              {/* page corner, lifted */}
+              <div className="pointer-events-none absolute bottom-0 right-0 h-10 w-10 bg-[linear-gradient(135deg,transparent_50%,rgb(0_0_0/0.12)_50%,rgb(var(--canvas-2))_62%)] shadow-[-3px_-3px_8px_rgb(0_0_0/0.12)]" />
+            </article>
+          </div>
         </div>
       </div>
 
       {/* page controls */}
-      <div className="mt-5 flex items-center gap-4">
+      <div className="glass mt-10 flex items-center gap-4 rounded-minimal p-2 shadow-depth">
         <button className="btn-outline" onClick={() => go(safeIndex - 1)} disabled={safeIndex === 0} aria-label="Previous page">
           <ChevronLeft size={16} />
         </button>
-        <input
-          type="range"
-          min={0}
-          max={count - 1}
-          value={safeIndex}
-          onChange={(e) => go(Number(e.target.value))}
-          aria-label="Page"
-        />
+        <input type="range" min={0} max={count - 1} value={safeIndex} onChange={(e) => go(Number(e.target.value))} aria-label="Page" />
+        <span className="w-20 shrink-0 text-center font-mono text-xs text-muted">
+          {safeIndex + 1} / {count}
+        </span>
         <button className="btn-outline" onClick={() => go(safeIndex + 1)} disabled={safeIndex >= count - 1} aria-label="Next page">
           <ChevronRight size={16} />
         </button>

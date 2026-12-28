@@ -1,29 +1,53 @@
 """The app's one LLM, used through DSPy.
 
-Every module is bound to the same dspy.LM with set_lm(), so there is no global
-dspy.configure() and nothing breaks when modules run in worker threads.
+Same model everywhere, with three output budgets (LLM_MAX_TOKENS_SMALL / _MEDIUM /
+_LARGE). Each call counts its input tokens and picks the size from that
+(LLM_SMALL_INPUT_TOKENS / LLM_MEDIUM_INPUT_TOKENS). If a call fails (for example
+the answer was cut off at the token limit and could not be parsed) it is retried
+one size up, until large.
+Predictors are bound with set_lm(), so there is no global dspy.configure() and
+nothing breaks when modules run in worker threads.
 Swap the model with LLM_MODEL / LLM_API_BASE / LLM_API_KEY.
 """
 
+import json
+import logging
 import re
 from functools import lru_cache
+from typing import Literal
 
 import dspy
+import litellm
 
 from ..config import settings
 
 HEX_RE = re.compile(r"#[0-9a-fA-F]{6}")
 FALLBACK_PALETTE = ["#1f2a44", "#e8d5b5", "#c8553d", "#588b8b", "#f2c14e"]
 
+log = logging.getLogger(__name__)
 
-@lru_cache(maxsize=1)
-def get_lm() -> dspy.LM:
+Size = Literal["small", "medium", "large"]
+SIZES: tuple[Size, ...] = ("small", "medium", "large")
+
+
+def max_tokens_for(size: Size) -> int:
+    return {
+        "small": settings.llm_max_tokens_small,
+        "medium": settings.llm_max_tokens_medium,
+        "large": settings.llm_max_tokens_large,
+    }[size]
+
+
+@lru_cache(maxsize=3)
+def get_lm(size: Size = "medium") -> dspy.LM:
     return dspy.LM(
         settings.llm_model,
         api_base=settings.llm_api_base or None,
         api_key=settings.llm_api_key or None,
-        max_tokens=settings.llm_max_tokens,
-        temperature=0.7,
+        max_tokens=max_tokens_for(size),
+        # Z.ai's recommended sampling for GLM-5.4
+        temperature=1.0,
+        top_p=0.95,
         cache=True,
     )
 
@@ -65,22 +89,46 @@ class PageScenes(dspy.Signature):
     )
 
 
-class _Modules:
-    def __init__(self) -> None:
-        lm = get_lm()
-        self.style = dspy.Predict(BookStyle)
-        self.scenes = dspy.Predict(PageScenes)
-        self.style.set_lm(lm)
-        self.scenes.set_lm(lm)
+@lru_cache(maxsize=None)
+def _predictor(signature: type[dspy.Signature], size: Size) -> dspy.Predict:
+    predictor = dspy.Predict(signature)
+    predictor.set_lm(get_lm(size))
+    return predictor
 
 
-@lru_cache(maxsize=1)
-def modules() -> _Modules:
-    return _Modules()
+def count_input_tokens(signature: type[dspy.Signature], inputs: dict) -> int:
+    """Tokens in what we send: the task instructions plus every input value."""
+    text = signature.instructions + "\n" + json.dumps(inputs, ensure_ascii=False)
+    try:
+        return litellm.token_counter(model=settings.llm_model, text=text)
+    except Exception:
+        return len(text) // 4  # rough fallback: about 4 characters per token
+
+
+def size_for_input(tokens: int) -> Size:
+    if tokens <= settings.llm_small_input_tokens:
+        return "small"
+    if tokens <= settings.llm_medium_input_tokens:
+        return "medium"
+    return "large"
+
+
+def _run(signature: type[dspy.Signature], **inputs):
+    tokens = count_input_tokens(signature, inputs)
+    size = size_for_input(tokens)
+    log.info("%s: %d input tokens -> %s budget (%d)", signature.__name__, tokens, size, max_tokens_for(size))
+    for attempt in SIZES[SIZES.index(size):]:
+        try:
+            return _predictor(signature, attempt)(**inputs)
+        except Exception:
+            if attempt == "large":
+                raise
+            log.warning("%s failed with the %s budget, retrying one size up", signature.__name__, attempt)
 
 
 def design_style(title: str, chapter_titles: list[str], opening: str) -> dict:
-    result = modules().style(
+    result = _run(
+        BookStyle,
         title=title, chapter_titles=chapter_titles[:40], opening=opening[:6000]
     )
     palette = [c for c in (result.palette or []) if isinstance(c, str) and HEX_RE.fullmatch(c.strip())]
@@ -95,7 +143,8 @@ def design_style(title: str, chapter_titles: list[str], opening: str) -> dict:
 
 
 def write_scenes(art_style: str, recurring: str, chapter_title: str, pages: list[str]) -> list[str]:
-    result = modules().scenes(
+    result = _run(
+        PageScenes,
         art_style=art_style,
         recurring_elements=recurring,
         chapter_title=chapter_title,
