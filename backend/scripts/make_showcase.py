@@ -42,11 +42,15 @@ async def image(client: httpx.AsyncClient, prompt: str, path: Path, aspect: str)
     print("image", path.name, len(data.content) // 1024, "KB")
 
 
+LIMIT = asyncio.Semaphore(2)  # ElevenLabs allows 2 concurrent requests on this plan
+
+
 async def narration(text: str, path: Path) -> None:
     if path.exists():
         print("skip", path.name)
         return
-    audio = await el.text_to_speech(text, DATA["voice_id"], {"stability": 0.5, "similarity_boost": 0.75})
+    async with LIMIT:
+        audio = await el.text_to_speech(text, DATA["voice_id"], {"stability": 0.5, "similarity_boost": 0.75})
     path.write_bytes(audio)
     print("audio", path.name, len(audio) // 1024, "KB")
 

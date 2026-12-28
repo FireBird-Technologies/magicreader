@@ -65,7 +65,7 @@ async def clone_voice(name: str, description: str, files: list[tuple[str, bytes,
     return r.json()["voice_id"]
 
 
-async def design_previews(description: str) -> list[dict]:
+async def design_previews(description: str, text: str | None = None) -> list[dict]:
     async with httpx.AsyncClient(timeout=120) as client:
         r = await client.post(
             f"{BASE}/v1/text-to-voice/design",
@@ -73,7 +73,8 @@ async def design_previews(description: str) -> list[dict]:
             json={
                 "voice_description": description,
                 "model_id": settings.elevenlabs_voice_design_model,
-                "auto_generate_text": True,
+                # a fixed sample text (100-1000 chars) or one written by ElevenLabs
+                **({"text": text} if text else {"auto_generate_text": True}),
             },
         )
     _raise(r)

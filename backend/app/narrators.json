@@ -1,0 +1,30 @@
+[
+  {
+    "voice_id": "VVOHqXAwXzSMfUnuI7MW",
+    "slug": "headmaster",
+    "name": "Aldous",
+    "tagline": "The ancient headmaster",
+    "preview_url": "/narrators/headmaster.mp3"
+  },
+  {
+    "voice_id": "BOlLK4vR2dN1Afo7umiz",
+    "slug": "wiseguy",
+    "name": "Dante",
+    "tagline": "The Jersey wiseguy",
+    "preview_url": "/narrators/wiseguy.mp3"
+  },
+  {
+    "voice_id": "55jQjCPfRmFUb8dt17Ob",
+    "slug": "philosopher",
+    "name": "Everett",
+    "tagline": "The mellow philosopher",
+    "preview_url": "/narrators/philosopher.mp3"
+  },
+  {
+    "voice_id": "ZQJYqUuoRWwWagXRf02S",
+    "slug": "noir",
+    "name": "Harlan",
+    "tagline": "The midnight noir",
+    "preview_url": "/narrators/noir.mp3"
+  }
+]
