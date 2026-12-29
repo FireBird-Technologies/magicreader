@@ -8,6 +8,7 @@ import { ThemeSwitch } from "./components/ThemeSwitch";
 import { useAuth } from "./lib/auth";
 import BlogIndex, { BlogPostPage } from "./pages/Blog";
 import Explore, { FeaturedReader } from "./pages/Explore";
+import { PrivacyPolicy, TermsOfService } from "./pages/Legal";
 import Library from "./pages/Library";
 import Preparing from "./pages/Preparing";
 import Setup from "./pages/Setup";
@@ -64,6 +65,8 @@ export default function App() {
       <Route path="/explore/:slug" element={<Public><FeaturedReader /></Public>} />
       <Route path="/blog" element={<Public><BlogIndex /></Public>} />
       <Route path="/blog/:slug" element={<Public><BlogPostPage /></Public>} />
+      <Route path="/privacy" element={<Public><PrivacyPolicy /></Public>} />
+      <Route path="/terms" element={<Public><TermsOfService /></Public>} />
       <Route path="/s/:token" element={<SharedShell><Reader shared /></SharedShell>} />
       <Route path="/voice" element={<Protected><VoiceStudio /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
