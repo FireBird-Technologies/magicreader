@@ -71,6 +71,8 @@ class Book(Base):
     export_video_progress: Mapped[int] = mapped_column(Integer, default=0)
     # set while the book has a public read-only link at /s/<share_token>
     share_token: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    # when every page was painted (naive UTC): the rating question comes 4 minutes later
+    ready_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     pages: Mapped[list["Page"]] = relationship(
@@ -173,3 +175,22 @@ class EmailVerificationCode(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     last_sent_at: Mapped[datetime] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Feedback(Base):
+    """What readers tell us: a message from the Feedback button, or a book's rating."""
+
+    __tablename__ = "feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # empty for a reader who wasn't signed in
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    book_id: Mapped[int | None] = mapped_column(ForeignKey("books.id", ondelete="SET NULL"), nullable=True, index=True)
+    # "message" | "rating" | "rating_skipped" (the reader closed the rating question)
+    kind: Mapped[str] = mapped_column(String(20), default="message")
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1 to 5
+    message: Mapped[str] = mapped_column(Text, default="")
+    email: Mapped[str] = mapped_column(String(320), default="")
+    page: Mapped[str] = mapped_column(String(300), default="")  # where in the app it was sent from
+    # naive UTC
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .config import settings
 from .db import Base, add_missing_columns, engine, migrate_book_ids, relax_not_null
-from .routers import auth, billing, books, shared, unsubscribe, voices
+from .routers import auth, billing, books, feedback, shared, unsubscribe, voices
 from .services import update_emails
 
 logging.basicConfig(level=logging.INFO)
@@ -33,6 +33,7 @@ app.include_router(shared.router)
 app.include_router(voices.router)
 app.include_router(billing.router)
 app.include_router(unsubscribe.router)
+app.include_router(feedback.router)
 
 _background: set[asyncio.Task] = set()
 

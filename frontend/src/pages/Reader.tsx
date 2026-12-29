@@ -10,7 +10,7 @@ import { MusicBar, useBookMusic } from "../components/BookMusic";
 import { DownloadMenu } from "../components/DownloadMenu";
 import { ContentsPanel, NarrationPanel, TextPanel, type Sleep } from "../components/ReaderPanels";
 import { paceFor } from "../lib/pace";
-import { FONT, TEXT_SIZE, layoutFor, useReaderPrefs, type ReaderPrefs } from "../lib/readerPrefs";
+import { FONT, TEXT_SIZE, layoutFor, useReaderPrefs, type ReaderPrefs, usePortrait } from "../lib/readerPrefs";
 import { useCast } from "../components/NarratorCard";
 import { FEATURED, toBook, type FeaturedBook } from "../featured";
 import { VoiceSwirlIcon } from "../components/VGIcons";
@@ -47,6 +47,7 @@ function ReaderView({ shared = false, featured }: Props) {
   const readOnly = shared || !!featured;
   const cast = useCast();
   const [prefs, updatePrefs] = useReaderPrefs();
+  const portrait = usePortrait(prefs.shape);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const { user, refresh } = useAuth();
@@ -520,7 +521,8 @@ function ReaderView({ shared = false, featured }: Props) {
     return (
       <PageLayout
         layout={lay}
-        className={full ? "lg:h-[calc(100vh-150px)]" : "lg:h-[min(66vh,680px)]"}
+        portrait={portrait}
+        className={portrait ? (full ? "h-[calc(100svh-150px)]" : "h-[min(max(30rem,calc(100svh-13rem)),880px)]") : full ? "lg:h-[calc(100vh-150px)]" : "lg:h-[min(66vh,680px)]"}
         art={
           <>
             <PageArt key={`${p.index}-${p.image_url}`} page={p} palette={book.palette} className="h-full w-full" />
@@ -544,7 +546,7 @@ function ReaderView({ shared = false, featured }: Props) {
           </>
         }
         footer={
-          <footer className="relative flex items-center justify-between border-t border-paper-ink/10 px-8 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 sm:px-12">
+          <footer className={`relative flex items-center justify-between gap-3 border-t border-paper-ink/10 py-3 font-mono text-[10px] uppercase tracking-[0.16em] text-paper-ink/50 ${portrait ? "px-5 sm:px-8" : "px-8 sm:px-12"}`}>
             <span className="truncate">{book.title}</span>
             <span>
               {i + 1} / {count}
@@ -552,11 +554,11 @@ function ReaderView({ shared = false, featured }: Props) {
           </footer>
         }
       >
-        <div data-lenis-prevent={ghost ? undefined : true} className="book-scroll relative min-h-0 flex-1 overflow-y-auto px-8 py-10 sm:px-12 sm:py-12">
+        <div data-lenis-prevent={ghost ? undefined : true} className={`book-scroll relative min-h-0 flex-1 overflow-y-auto ${portrait ? "px-5 py-6 sm:px-8 sm:py-8" : "px-8 py-10 sm:px-12 sm:py-12"}`}>
           {cs && (
             <header className="mb-8">
               {!/^chapter\b/i.test(p.chapter_title) && <p className="eyebrow !text-cobalt dark:!text-sun">Chapter {p.chapter_index + 1}</p>}
-              <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-[-0.025em]">{p.chapter_title}</h2>
+              <h2 className={`mt-3 font-semibold leading-tight tracking-[-0.025em] ${portrait ? "text-2xl sm:text-3xl" : "text-3xl"}`}>{p.chapter_title}</h2>
               <svg viewBox="0 0 200 12" className="mt-4 h-3 w-40" aria-hidden>
                 <path d="M2,8 C40,2 70,11 110,6 C140,3 170,9 198,5" fill="none" stroke="rgb(var(--sun))" strokeWidth="3" strokeLinecap="round" filter="url(#brush)" />
               </svg>
@@ -635,11 +637,11 @@ function ReaderView({ shared = false, featured }: Props) {
     <div ref={root} style={{ "--backdrop": prefs.backdrop } as CSSProperties} className={`mx-auto px-4 ${full && idle && playing ? "cursor-none" : ""} ${full ? "flex h-screen max-w-none flex-col justify-center gap-4 overflow-auto bg-canvas px-10 py-6" : "max-w-[1440px] pb-16 pt-6"}`}>
       {/* title bar */}
       {!full && (
-        <div className="glass rise relative z-30 flex items-center gap-2 rounded-minimal p-2 shadow-depth sm:gap-3">
+        <div className="glass rise relative z-30 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-minimal p-2 shadow-depth sm:flex-nowrap sm:gap-3">
           <Link to={featured ? "/explore" : shared ? "/" : "/library"} className="btn-ghost !px-2.5" aria-label={featured ? "Back to the Library" : shared ? "Magicreader home" : "Back to my books"}>
             <ArrowLeft size={16} />
           </Link>
-          <div className="min-w-0 flex-1">
+          <div className={`min-w-0 flex-1 ${readOnly ? "" : "basis-[calc(100%-3.5rem)] sm:basis-auto"}`}>
             <h1 className="truncate text-lg font-semibold tracking-tight">{book.title}</h1>
             <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
               {page.chapter_title}
@@ -647,7 +649,7 @@ function ReaderView({ shared = false, featured }: Props) {
               {stillDrawing && <span className="text-cobalt dark:text-sun"> · {illustrated} of {count} painted</span>}
             </p>
           </div>
-          <div className="flex items-center gap-1">
+          <div className={`flex items-center gap-1 ${readOnly ? "" : "ml-auto border-t border-line/10 pt-1 sm:ml-0 sm:border-0 sm:pt-0"}`}>
             {!readOnly && (
               <DownloadMenu
                 bookId={book.id}
@@ -736,13 +738,13 @@ function ReaderView({ shared = false, featured }: Props) {
           )}
 
           {/* the open book, resting on the table */}
-          <div className="relative [perspective:2200px]">
+          <div className={`relative [perspective:2200px] ${portrait ? `mx-auto w-full ${full ? "max-w-[min(100%,calc((100svh-150px)*0.72))]" : "max-w-[640px]"}` : ""}`}>
             <div className="pointer-events-none absolute inset-x-[6%] -bottom-6 h-16 rounded-[50%] bg-black/50 blur-2xl" />
             <div
               className="relative overflow-hidden rounded-minimal shadow-float ring-1 ring-black/10"
               style={{ boxShadow: "var(--shadow-float), 0 0 0 6px rgb(var(--canvas-2)), 0 0 0 7px rgb(var(--line)/.15)" }}
             >
-              <PageTurner index={safeIndex} render={renderSpread} />
+              <PageTurner index={safeIndex} render={renderSpread} single={portrait} />
             </div>
 
             {/* the end of the book: the next one is ready */}

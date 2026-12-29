@@ -146,7 +146,7 @@ export default function Preparing() {
         </Link>
       </div>
 
-      <div className="mt-10 grid gap-8 lg:grid-cols-[1fr_340px]">
+      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
         <section className="card p-6 shadow-lift">
           <div className="flex items-baseline justify-between gap-4">
             <p key={done ? "done" : "work"} className={`relative font-medium ${done ? "step-cheer" : ""}`}>

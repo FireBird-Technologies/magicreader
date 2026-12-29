@@ -99,7 +99,7 @@ export function PagePicker({
     <div>
       <Tools count={pages.length} onRanges={onChange} onJump={show} bookId={bookId} skipped={skipped} />
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
         {/* chapters: only the rows in view are drawn */}
         <div className="glass rounded-minimal p-1.5">
           <div ref={list} onScroll={(e) => setScroll(e.currentTarget.scrollTop)} className="book-scroll relative h-[min(60vh,560px)] overflow-y-auto">

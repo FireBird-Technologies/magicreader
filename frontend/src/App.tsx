@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Link } from "react-router-dom";
+import { FeedbackButton } from "./components/Feedback";
 import { Logo, Shell } from "./components/Shell";
 import { StarryScene } from "./components/StarryScene";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { useAuth } from "./lib/auth";
+import BlogIndex, { BlogPostPage } from "./pages/Blog";
 import Explore, { FeaturedReader } from "./pages/Explore";
 import Library from "./pages/Library";
 import Preparing from "./pages/Preparing";
@@ -28,9 +30,13 @@ function SharedShell({ children }: { children: ReactNode }) {
       <header className="glass sticky top-0 z-40 border-b border-line/10">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
           <Link to="/"><Logo /></Link>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <FeedbackButton />
             <ThemeSwitch />
-            <Link to="/" className="btn-primary !py-2 text-sm">Make your own book</Link>
+            <Link to="/" className="btn-primary !py-2 text-sm">
+              <span className="sm:hidden">Make one</span>
+              <span className="hidden sm:inline">Make your own book</span>
+            </Link>
           </div>
         </div>
       </header>
@@ -56,6 +62,8 @@ export default function App() {
       <Route path="/book/:id/preparing" element={<Protected><Preparing /></Protected>} />
       <Route path="/explore" element={<Public><Explore /></Public>} />
       <Route path="/explore/:slug" element={<Public><FeaturedReader /></Public>} />
+      <Route path="/blog" element={<Public><BlogIndex /></Public>} />
+      <Route path="/blog/:slug" element={<Public><BlogPostPage /></Public>} />
       <Route path="/s/:token" element={<SharedShell><Reader shared /></SharedShell>} />
       <Route path="/voice" element={<Protected><VoiceStudio /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />

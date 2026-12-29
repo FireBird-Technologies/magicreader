@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 const WPM = 150; // a relaxed reading-aloud pace, to show the book like a video's running time
 
@@ -30,9 +30,13 @@ export function PageTimeline({ words, chapterOf, chapters, skipped, onRange, onJ
   const track = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<"start" | "end" | null>(null);
   const [hover, setHover] = useState<number | null>(null);
-  // while a handle is dragged only the timeline moves; the pages below update on release,
-  // so a document of thousands of pages stays smooth
-  const [preview, setPreview] = useState<{ from: number; to: number } | null>(null);
+  // While a handle is dragged it follows the pointer exactly: the kept span is held as shares
+  // of the track (a to b) and snaps to whole pages on release. Only the timeline redraws; the
+  // pages below update on release, so a document of thousands of pages stays smooth.
+  const [span, setSpan] = useState<{ a: number; b: number } | null>(null);
+  const grabOffset = useRef(0); // where on the handle it was picked up, so it doesn't jump
+  const frame = useRef(0);
+  const pending = useRef<{ a: number; b: number } | null>(null);
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = track.current;
@@ -41,76 +45,122 @@ export function PageTimeline({ words, chapterOf, chapters, skipped, onRange, onJ
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const count = words.length;
+
+  // everything that depends only on the document is worked out once, not on every move
+  const doc = useMemo(() => {
+    const n = words.length;
+    const cum = new Float64Array(n + 1); // words before page i
+    let max = 1;
+    for (let i = 0; i < n; i++) {
+      cum[i + 1] = cum[i] + words[i];
+      if (words[i] > max) max = words[i];
+    }
+    if (!n) return { cum, ridge: "", shape: "", spans: [] as { chapter: number; start: number; end: number }[] };
+    // a smoothed outline of the document, sampled to at most 120 points
+    const samples = Math.min(n, 120);
+    const ys = Array.from({ length: samples }, (_, j) => {
+      const a = Math.floor((j * n) / samples), b = Math.max(a + 1, Math.floor(((j + 1) * n) / samples));
+      return 92 - ((cum[b] - cum[a]) / (b - a) / max) * 74;
+    });
+    const smooth = ys.map((y, j) => (ys[j - 1] ?? y) * 0.25 + y * 0.5 + (ys[j + 1] ?? y) * 0.25);
+    const pts = smooth.map((y, j) => [samples === 1 ? 500 : (j / (samples - 1)) * 1000, y] as const);
+    let ridge = `M0,${pts[0][1].toFixed(1)}`;
+    for (let j = 0; j < pts.length - 1; j++) {
+      const [x0, y0] = pts[j], [x1, y1] = pts[j + 1];
+      const mx = (x0 + x1) / 2;
+      ridge += ` C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+    if (pts.length === 1) ridge += ` L1000,${pts[0][1].toFixed(1)}`;
+    // each chapter's run of pages
+    const spans: { chapter: number; start: number; end: number }[] = [];
+    chapterOf.forEach((c, i) => {
+      const last = spans[spans.length - 1];
+      if (last && last.chapter === c) last.end = i + 1;
+      else spans.push({ chapter: c, start: i, end: i + 1 });
+    });
+    return { cum, ridge, shape: `${ridge} L1000,100 L0,100 Z`, spans };
+  }, [words, chapterOf]);
+  const skippedSorted = useMemo(() => [...skipped].sort((x, y) => x - y), [skipped]);
+
   if (!count) return null;
+  const { cum, ridge, shape, spans } = doc;
 
   let keptFrom = 0;
   while (keptFrom < count - 1 && skipped.has(keptFrom)) keptFrom++;
   let keptTo = count - 1;
   while (keptTo > keptFrom && skipped.has(keptTo)) keptTo--;
-  const from = preview?.from ?? keptFrom;
-  const to = preview?.to ?? keptTo;
+  // the kept span as shares of the track, and the whole pages it covers
+  const a = span?.a ?? keptFrom / count;
+  const b = span?.b ?? (keptTo + 1) / count;
+  const from = span ? Math.max(0, Math.min(count - 1, Math.round(a * count))) : keptFrom;
+  const to = span ? Math.max(from, Math.min(count - 1, Math.round(b * count) - 1)) : keptTo;
 
-  const max = Math.max(...words, 1);
-
-  // a smoothed outline of the document, sampled to at most 120 points
-  const samples = Math.min(count, 120);
-  const ys = Array.from({ length: samples }, (_, j) => {
-    const a = Math.floor((j * count) / samples), b = Math.max(a + 1, Math.floor(((j + 1) * count) / samples));
-    const avg = words.slice(a, b).reduce((x, y) => x + y, 0) / (b - a);
-    return 92 - (avg / max) * 74;
-  });
-  const smooth = ys.map((y, j) => (ys[j - 1] ?? y) * 0.25 + y * 0.5 + (ys[j + 1] ?? y) * 0.25);
-  const pts = smooth.map((y, j) => [samples === 1 ? 500 : (j / (samples - 1)) * 1000, y] as const);
-  let ridge = `M0,${pts[0][1].toFixed(1)}`;
-  for (let j = 0; j < pts.length - 1; j++) {
-    const [x0, y0] = pts[j], [x1, y1] = pts[j + 1];
-    const mx = (x0 + x1) / 2;
-    ridge += ` C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
-  }
-  if (pts.length === 1) ridge += ` L1000,${pts[0][1].toFixed(1)}`;
-  const shape = `${ridge} L1000,100 L0,100 Z`;
-
-  // each chapter's run of pages
-  const spans: { chapter: number; start: number; end: number }[] = [];
-  chapterOf.forEach((c, i) => {
-    const last = spans[spans.length - 1];
-    if (last && last.chapter === c) last.end = i + 1;
-    else spans.push({ chapter: c, start: i, end: i + 1 });
-  });
-  const before = (i: number) => words.slice(0, i).reduce((a, b) => a + b, 0);
+  const before = (i: number) => cum[i];
   // while dragging, count the previewed range as kept (minus pages skipped one by one inside it)
-  const keptWords = words.reduce((a, w, i) => (i < from || i > to || (skipped.has(i) && i > keptFrom && i < keptTo) ? a : a + w), 0);
+  let keptWords = cum[to + 1] - cum[from];
   // pages skipped one by one inside the range, merged into runs so there are few marks to draw
   const runs: [number, number][] = [];
-  for (let i = from + 1; i < to; i++) {
-    if (!skipped.has(i)) continue;
+  for (const i of skippedSorted) {
+    if (i >= from && i <= to && i > keptFrom && i < keptTo) keptWords -= words[i];
+    if (i <= from || i >= to) continue;
     const last = runs[runs.length - 1];
     if (last && last[1] === i) last[1] = i + 1;
     else runs.push([i, i + 1]);
   }
   const pct = (i: number) => `${(i / count) * 100}%`;
+  const share = (x: number) => `${x * 100}%`;
 
-  const indexAt = (clientX: number) => {
+  const shareAt = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(count - 1, Math.floor(((clientX - r.left) / r.width) * count)));
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  };
+  const indexAt = (clientX: number) => Math.max(0, Math.min(count - 1, Math.floor(shareAt(clientX) * count)));
+
+  const move = (which: "start" | "end", i: number) => {
+    const r = which === "start" ? { from: Math.min(i, to), to } : { from, to: Math.max(i, from) };
+    onRange(r.from, r.to);
   };
 
-  const next = (which: "start" | "end", i: number) => (which === "start" ? { from: Math.min(i, to), to } : { from, to: Math.max(i, from) });
-  const move = (which: "start" | "end", i: number) => {
-    const r = next(which, i);
-    onRange(r.from, r.to);
+  // at most one redraw per screen frame, however fast the pointer reports
+  const schedule = (next: { a: number; b: number }) => {
+    pending.current = next;
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      if (pending.current) setSpan(pending.current);
+    });
   };
 
   const grab = (which: "start" | "end") => (e: PointerEvent) => {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    grabOffset.current = (which === "start" ? a : b) - shareAt(e.clientX);
+    pending.current = { a, b };
+    setSpan({ a, b });
     setDrag(which);
-    setPreview({ from, to });
+    setHover(null);
+  };
+  const drag_ = (which: "start" | "end") => (e: PointerEvent) => {
+    if (drag !== which) return;
+    e.stopPropagation();
+    const cur = pending.current ?? { a, b };
+    const f = shareAt(e.clientX) + grabOffset.current;
+    const gap = 1 / count; // at least one page stays
+    schedule(which === "start" ? { a: Math.max(0, Math.min(f, cur.b - gap)), b: cur.b } : { a: cur.a, b: Math.min(1, Math.max(f, cur.a + gap)) });
   };
   const release = () => {
-    if (preview && (preview.from !== keptFrom || preview.to !== keptTo)) onRange(preview.from, preview.to);
-    setPreview(null);
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    const last = pending.current ?? span;
+    if (last) {
+      const f = Math.max(0, Math.min(count - 1, Math.round(last.a * count)));
+      const t = Math.max(f, Math.min(count - 1, Math.round(last.b * count) - 1));
+      if (f !== keptFrom || t !== keptTo) onRange(f, t);
+    }
+    pending.current = null;
+    setSpan(null);
     setDrag(null);
   };
 
@@ -138,14 +188,14 @@ export function PageTimeline({ words, chapterOf, chapters, skipped, onRange, onJ
         aria-valuenow={at + 1}
         onPointerDown={grab(which)}
         onClick={(e) => e.stopPropagation()}
-        onPointerMove={(e) => drag === which && setPreview(next(which, indexAt(e.clientX)))}
+        onPointerMove={drag_(which)}
         onPointerUp={release}
         onPointerCancel={release}
         onKeyDown={keys(which)}
-        className={`absolute -bottom-1 -top-1 z-10 flex w-4 cursor-ew-resize touch-none items-center justify-center bg-sun shadow-depth outline-none transition-[transform] focus-visible:ring-2 focus-visible:ring-ink ${
+        className={`absolute -bottom-1 -top-1 z-10 flex w-4 cursor-ew-resize touch-none items-center justify-center bg-sun shadow-depth outline-none will-change-[left] focus-visible:ring-2 focus-visible:ring-ink ${
           which === "start" ? "-translate-x-full rounded-l-md" : "rounded-r-md"
         } ${drag === which ? "scale-y-105" : "hover:scale-y-105"}`}
-        style={{ left: which === "start" ? pct(from) : pct(to + 1) }}
+        style={{ left: share(which === "start" ? a : b) }}
       >
         <span className="h-5 w-[3px] rounded-full bg-night/50" />
         {drag === which && (
@@ -182,7 +232,7 @@ export function PageTimeline({ words, chapterOf, chapters, skipped, onRange, onJ
           ref={track}
           className="relative h-16 cursor-pointer"
           onPointerLeave={() => setHover(null)}
-          onPointerMove={(e) => setHover(indexAt(e.clientX))}
+          onPointerMove={(e) => !drag && setHover(indexAt(e.clientX))}
           onClick={(e) => onJump?.(indexAt(e.clientX))}
         >
           {/* the whole document as one flowing shape: taller where there is more to read */}
@@ -193,11 +243,11 @@ export function PageTimeline({ words, chapterOf, chapters, skipped, onRange, onJ
                 <stop offset="1" stopColor="rgb(var(--sun))" stopOpacity="0.15" />
               </linearGradient>
               <clipPath id="tl-range">
-                <rect x={(from / count) * 1000} y="-10" width={((to + 1 - from) / count) * 1000} height="120" />
+                <rect x={a * 1000} y="-10" width={(b - a) * 1000} height="120" />
               </clipPath>
             </defs>
             <path d={shape} fill="rgb(var(--ink) / 0.08)" />
-            <path d={shape} fill="url(#tl-kept)" clipPath="url(#tl-range)" className="transition-all duration-200" />
+            <path d={shape} fill="url(#tl-kept)" clipPath="url(#tl-range)" />
             <path d={ridge} fill="none" stroke="rgb(var(--sun))" strokeWidth="1.5" vectorEffect="non-scaling-stroke" clipPath="url(#tl-range)" />
             <path d={ridge} fill="none" stroke="rgb(var(--ink) / 0.2)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
           </svg>
@@ -217,7 +267,7 @@ export function PageTimeline({ words, chapterOf, chapters, skipped, onRange, onJ
           {/* the kept span, framed like a video trim */}
           <span
             className="pointer-events-none absolute -bottom-1 -top-1 rounded-sm border-y-2 border-sun/80"
-            style={{ left: pct(from), width: pct(to + 1 - from) }}
+            style={{ left: share(a), width: share(b - a) }}
           />
           {handle("start")}
           {handle("end")}

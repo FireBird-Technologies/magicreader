@@ -34,6 +34,16 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
+def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    """The signed-in reader, or None for anyone else (a bad or old token counts as none)."""
+    if not request.headers.get("authorization", "").lower().startswith("bearer "):
+        return None
+    try:
+        return get_current_user(request, db)
+    except HTTPException:
+        return None
+
+
 def has_paid_plan(user: User) -> bool:
     """In TESTING mode every user is treated as paid."""
     return settings.testing or user.is_pro

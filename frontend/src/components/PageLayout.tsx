@@ -5,6 +5,9 @@ import type { ReactNode } from "react";
  * - spread: art on the left page, words on the right
  * - bleed-left / bleed-right: art fills the spread, words float on a parchment panel
  * - veil: art fills the spread, words written straight onto its darkened side
+ *
+ * In portrait the book is one tall page: the art sits above the words (spread), or
+ * fills the page with the words on a panel (bleed) or straight onto it (veil) below.
  */
 export type Layout = "spread" | "bleed-left" | "bleed-right" | "veil";
 
@@ -33,13 +36,16 @@ export function PageLayout({
   children,
   footer,
   className = "",
+  portrait = false,
 }: {
   layout: Layout;
   art: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  portrait?: boolean;
 }) {
+  if (portrait) return <PortraitPage layout={layout} art={art} footer={footer} className={className}>{children}</PortraitPage>;
   if (layout === "spread") {
     return (
       <div className={`grid lg:grid-cols-2 ${className}`}>
@@ -81,6 +87,50 @@ export function PageLayout({
           className={`relative z-30 flex min-h-0 flex-col bg-paper text-paper-ink lg:absolute lg:inset-y-8 lg:w-[min(44%,500px)] lg:rounded-minimal lg:bg-[rgb(var(--paper)/calc(.9*var(--backdrop,1)))] lg:shadow-float lg:ring-1 lg:ring-black/10 lg:backdrop-blur-[8px] ${
             right ? "lg:right-8" : "lg:left-8"
           }`}
+          style={paperTexture}
+        >
+          {children}
+          {footer}
+        </article>
+      )}
+    </div>
+  );
+}
+
+/** One tall page. Its height comes from className; the words scroll inside it. */
+function PortraitPage({ layout, art, children, footer, className }: { layout: Layout; art: ReactNode; children: ReactNode; footer?: ReactNode; className: string }) {
+  if (layout === "spread") {
+    return (
+      <div className={`flex flex-col ${className}`}>
+        <div className="group relative h-[44%] shrink-0">
+          {art}
+          {/* the page's edge where the picture meets the paper */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-8 bg-gradient-to-t from-black/30 to-transparent" />
+        </div>
+        <article className="relative flex min-h-0 flex-1 flex-col bg-paper text-paper-ink" style={paperTexture}>
+          {children}
+          {footer}
+        </article>
+      </div>
+    );
+  }
+  const veil = layout === "veil";
+  return (
+    <div className={`relative ${className}`}>
+      <div className="group absolute inset-0">
+        {art}
+        {veil && (
+          <div className="pointer-events-none absolute inset-0 z-20 bg-[linear-gradient(0deg,rgb(5_11_31/calc(.94*var(--backdrop,1)))_0%,rgb(5_11_31/calc(.8*var(--backdrop,1)))_42%,rgb(5_11_31/calc(.2*var(--backdrop,1)))_64%,transparent_78%)]" />
+        )}
+      </div>
+      {veil ? (
+        <article className="absolute inset-x-0 bottom-0 z-30 flex max-h-[60%] flex-col [--cobalt:244_196_48] [--ink-live:248_214_89] [--paper-ink:251_243_220] [text-shadow:0_1px_12px_rgb(0_0_0/.6)]">
+          {children}
+          {footer}
+        </article>
+      ) : (
+        <article
+          className={`absolute inset-x-3 bottom-3 z-30 flex max-h-[58%] flex-col rounded-minimal bg-[rgb(var(--paper)/calc(.92*var(--backdrop,1)))] text-paper-ink shadow-float ring-1 ring-black/10 backdrop-blur-[8px] sm:inset-x-5 sm:bottom-5`}
           style={paperTexture}
         >
           {children}

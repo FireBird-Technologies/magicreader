@@ -49,7 +49,10 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
     a.preload = "auto";
     el.current = a;
     return () => {
+      // stop it for good: no source left, so nothing can start it again
       a.pause();
+      a.removeAttribute("src");
+      a.load();
       el.current = null;
     };
   }, [url]);
@@ -62,9 +65,15 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
     const a = el.current;
     if (!a) return;
     if (!on || !started) return void a.pause();
+    // This run ends when the music is switched, turned off or closed. A play() still
+    // pending then fails, and must not leave a retry behind that restarts this track.
+    let live = true;
+    const retry = () => {
+      if (live && el.current === a) a.play().catch(() => {});
+    };
     // browsers may hold sound back until the first click or key press: start then
-    const retry = () => a.play().catch(() => {});
-    a.play().catch(() => {
+    a.play().catch((err: DOMException) => {
+      if (!live || err?.name !== "NotAllowedError") return;
       window.addEventListener("pointerdown", retry, { once: true });
       window.addEventListener("keydown", retry, { once: true });
     });
@@ -75,6 +84,7 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
       a.volume = Math.abs(d) < 0.005 ? target.current : Math.min(1, Math.max(0, a.volume + Math.sign(d) * Math.min(Math.abs(d), 0.004)));
     }, 50);
     return () => {
+      live = false;
       clearInterval(step);
       window.removeEventListener("pointerdown", retry);
       window.removeEventListener("keydown", retry);

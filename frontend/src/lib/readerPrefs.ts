@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { pickLayout, type Layout } from "../components/PageLayout";
 
 /** How the reader lays out text and reads aloud: chosen in the reader's panels and remembered. */
 export type LayoutPref = "auto" | "spread" | "panel" | "veil";
+/** The shape of the open book: a two-page spread, one tall page, or whichever fits the screen */
+export type ShapePref = "auto" | "landscape" | "portrait";
 export type ReaderPrefs = {
   layout: LayoutPref;
+  shape: ShapePref;
   size: "s" | "m" | "l";
   font: "sans" | "serif";
   /** follow the tone of each page (slower when calm, faster in action) or keep one speed */
@@ -26,6 +29,7 @@ export type ReaderPrefs = {
 const KEY = "magicreader_text";
 const DEFAULTS: ReaderPrefs = {
   layout: "auto",
+  shape: "auto",
   size: "m",
   font: "sans",
   pace: "tone",
@@ -52,6 +56,21 @@ export function useReaderPrefs() {
       return next;
     });
   return [prefs, update] as const;
+}
+
+// one tall page suits phones, narrow windows and screens held upright
+const PORTRAIT_SCREEN = "(max-width: 1023px), (orientation: portrait)";
+
+/** Whether the book is shown as one tall page, following the shape preference. */
+export function usePortrait(shape: ShapePref) {
+  const [screen, setScreen] = useState(() => window.matchMedia(PORTRAIT_SCREEN).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(PORTRAIT_SCREEN);
+    const on = () => setScreen(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return shape === "portrait" || (shape === "auto" && screen);
 }
 
 /** The layout for page i under the chosen preference (auto = random per page, but stable). */

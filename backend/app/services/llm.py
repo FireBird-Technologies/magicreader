@@ -62,7 +62,11 @@ class BookStyle(dspy.Signature):
     photography, 35mm film, 3D render, watercolour, ink, oil, collage, vintage engraving,
     infographic-style diagrams and more. A thriller may want gritty film stills, a memoir warm
     candid photographs, a children's story gouache, a history book archival photographs or
-    engravings, a business report clean editorial photography or diagrams."""
+    engravings, a business report clean editorial photography or diagrams.
+    A technical document (a manual, paper, report, textbook, specification, guide or plan)
+    gets a technical medium: a clean isometric 3D render, a blueprint or architectural
+    drawing, a cutaway or exploded technical illustration, a clear vector infographic, or a
+    cartographic map style, so its pages can show how things are built and how they work."""
 
     title: str = dspy.InputField()
     chapter_titles: list[str] = dspy.InputField()
@@ -101,6 +105,14 @@ class PageScenes(dspy.Signature):
     on from the previous scene, and vary the framing (wide, medium, close) as a film would.
     Each image is drawn on its own with no memory of the others, so whenever a character or
     place from recurring_elements appears, repeat its fixed look in the prompt.
+    When a page explains rather than tells (technical or factual writing), or a scene is
+    really about a thing's shape, layout or workings, picture it as a technical illustration
+    in the book's style: a chart or graph for numbers, trends and comparisons; a map for
+    places, routes and territory; a floor plan, elevation, cutaway or architectural drawing
+    for buildings and structures; an exploded view, cross-section or 3D render for objects,
+    machines and anatomy; a flow or system diagram for processes and how parts connect.
+    Name the kind of diagram, what it shows and its key parts, and show them with shapes,
+    arrows, symbols and colour coding instead of written labels.
     Describe subject, setting, composition and light. Never ask for written words, letters,
     captions or logos in the image. Keep every image suitable for all ages: suggest violence,
     injury, death or intimacy through mood, shadow, setting or aftermath, never graphically."""
@@ -114,7 +126,7 @@ class PageScenes(dspy.Signature):
     pages: list[str] = dspy.InputField(desc="Page texts in reading order")
 
     scenes: list[str] = dspy.OutputField(
-        desc="Exactly one prompt per page, same order, each under 60 words"
+        desc="Exactly one prompt per page, same order, each under 60 words; a scene or a technical illustration (chart, map, plan, cutaway, 3D object, diagram), whichever shows the page best"
     )
 
 
