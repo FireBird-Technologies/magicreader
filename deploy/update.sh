@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 ENV_FILE=../backend/.env
 git -C .. pull --ff-only
 
-if grep -qE '=<' "$ENV_FILE"; then
-  echo "backend/.env still has <placeholders>:"; grep -nE '=<' "$ENV_FILE" | cut -d= -f1; exit 1
+if grep -qE '=<[^@>]*>$' "$ENV_FILE"; then
+  echo "backend/.env still has <placeholders>:"; grep -nE '=<[^@>]*>$' "$ENV_FILE" | cut -d= -f1; exit 1
 fi
 
 profile=()
