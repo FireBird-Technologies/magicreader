@@ -119,6 +119,14 @@ for (const p of posts) {
   });
 }
 
+// /privacy and /terms: the full text renders in the app; crawlers get the title, description and a pointer
+for (const [path, title, description] of [
+  ["/privacy", "Privacy policy", "How Magicreader collects, uses and protects your information."],
+  ["/terms", "Terms of service", "The terms that apply when you use Magicreader."],
+]) {
+  page({ path, title: `${title} · Magicreader`, description, body: `<main><h1>${title}</h1><p>${description}</p></main>`, jsonLd: [] });
+}
+
 // sitemap.xml and robots.txt
 const urls = [
   { loc: "/", lastmod: null },
@@ -126,6 +134,8 @@ const urls = [
   ...featured.map((b) => ({ loc: `/explore/${b.slug}`, lastmod: null })),
   { loc: "/blog", lastmod: posts[0]?.publishedAt ?? null },
   ...posts.map((p) => ({ loc: `/blog/${p.slug}`, lastmod: p.publishedAt })),
+  { loc: "/privacy", lastmod: null },
+  { loc: "/terms", lastmod: null },
 ];
 writeFileSync(
   join(dist, "sitemap.xml"),

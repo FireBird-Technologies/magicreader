@@ -1,0 +1,45 @@
+# Magicreader backend on one DigitalOcean Droplet. The frontend is the Cloudflare Worker
+# (frontend/wrangler.jsonc), which forwards /api and /media here through API_DOMAIN.
+# Every setting comes from backend/.env.
+#   cd /opt/magicreader/deploy && docker compose --env-file ../backend/.env -f docker-compose.prod.yml up -d --build
+# The API listens on 127.0.0.1:API_PORT (default 8020). On a Droplet with nothing else on
+# ports 80/443, the bundled Caddy (--profile caddy) gives it HTTPS; otherwise point Nginx at it.
+
+services:
+  api:
+    build: ../backend
+    restart: unless-stopped
+    env_file: ../backend/.env
+    ports:
+      - "127.0.0.1:${API_PORT:-8020}:8000"
+    volumes:
+      - appdata:/data # the SQLite database and generated media
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    profiles: ["caddy"]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  appdata: {}
+  caddy_data: {}
+  caddy_config: {}

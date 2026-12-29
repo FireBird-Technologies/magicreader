@@ -166,9 +166,11 @@ export default function Login() {
       <footer className="relative z-10 border-t border-line/10 py-8">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4">
           <Logo />
-          <nav className="flex items-center gap-5">
+          <nav className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
             <Link to="/explore" className="eyebrow hover:text-ink">Library</Link>
             <Link to="/blog" className="eyebrow hover:text-ink">Blog</Link>
+            <Link to="/privacy" className="eyebrow hover:text-ink">Privacy</Link>
+            <Link to="/terms" className="eyebrow hover:text-ink">Terms</Link>
             <span className="eyebrow hidden sm:inline">Painted with care</span>
           </nav>
         </div>

@@ -1,0 +1,12 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# HTTPS for API_DOMAIN (set in backend/.env) is issued and renewed automatically.
+{$API_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy api:8000
+	request_body {
+		max_size 60MB
+	}
+}
