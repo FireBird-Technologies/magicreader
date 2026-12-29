@@ -1,0 +1,517 @@
+[
+  {
+    "slug": "how-to-turn-a-pdf-into-an-audiobook",
+    "title": "How to Turn a PDF Into an Audiobook: 4 Ways, From Free to Fully Narrated",
+    "metaTitle": "How to Turn a PDF Into an Audiobook (4 Ways)",
+    "description": "Turn any PDF into an audiobook: free read aloud tools, MP3 converters, and AI narration that reads your PDF chapter by chapter with a real voice. What works, what to avoid, and how to fix scanned PDFs.",
+    "keyword": "pdf to audiobook",
+    "publishedAt": "2026-12-29",
+    "readMinutes": 7,
+    "intro": "A PDF is a stack of fixed pages, so turning one into an audiobook means two jobs: getting clean text out of it, then giving that text a voice worth listening to for hours. Here are the four ways to do it, from a free button in your browser to a fully narrated, illustrated book.",
+    "sections": [
+      {
+        "heading": "What makes a PDF hard to listen to",
+        "paragraphs": [
+          "Most PDFs were laid out for print. When a basic tool reads one aloud it reads everything on the page, in the order it was drawn: the running header, the page number, the footnote, then the paragraph you actually wanted. Every page break interrupts a sentence.",
+          "A good PDF to audiobook workflow fixes that before any voice is involved. It needs to find the chapters, drop headers, footers and page numbers, and join sentences that run across pages."
+        ],
+        "bullets": [
+          "Repeated running titles and page numbers read aloud on every page",
+          "Sentences cut in half at each page break",
+          "No chapters, so you cannot skip ahead or pick up where you left off",
+          "Scanned PDFs with no text at all, only pictures of pages"
+        ]
+      },
+      {
+        "heading": "Way 1: Use the read aloud button you already have (free)",
+        "paragraphs": [
+          "Microsoft Edge, Adobe Acrobat Reader, macOS, iOS and Android can all read a PDF aloud with no extra software. This is the fastest way to listen to a short document today. We walk through each one in [how to read a PDF aloud on any device](/blog/how-to-read-a-pdf-aloud).",
+          "The limits: the voices are built for accessibility rather than long listening, there are no chapters, and nothing is saved as a file you can take with you."
+        ]
+      },
+      {
+        "heading": "Way 2: Convert the PDF to an MP3 (free or cheap)",
+        "paragraphs": [
+          "Text to speech converters take your PDF and give back an audio file. They are fine for a report you want to hear on a walk. For a whole book they share the same problem as read aloud buttons: they read whatever text they extract, headers and all, in one flat voice.",
+          "If you go this route, copy the text into a plain document first, delete the headers and page numbers, and split it into one file per chapter. It takes a while, but it is the difference between an audio file and something that feels like an audiobook."
+        ]
+      },
+      {
+        "heading": "Way 3: Use an AI narrator that understands the book",
+        "paragraphs": [
+          "This is what we built Magicreader for. You upload a PDF, DOCX, TXT or Markdown file and it is split into chapters and pages, with running headers, footers and page numbers removed, before a word is spoken. Nothing is painted or narrated until you have chosen what to keep.",
+          "You pick a narrator, one of four original house voices with their own persona or a voice from the ElevenLabs library, and the book is read aloud page by page. The words light up as they are spoken, the pace follows the tone of the text, and pages turn by themselves, so you can read along or just listen."
+        ],
+        "ctaPath": "/",
+        "ctaLabel": "Turn your PDF into an audiobook with Magicreader"
+      },
+      {
+        "heading": "Way 4: Make it an illustrated audiobook",
+        "paragraphs": [
+          "An audiobook does not have to be audio only. Magicreader paints every page of your PDF in one consistent art style, chosen from the book's own text or picked from nine looks, and composes a music theme that plays under the narration.",
+          "When it is ready you can download the whole book, one chapter or a few picked scenes as an EPUB, a PDF or an MP4 film, or share a read only link with anyone. You can see finished examples in [the Library](/explore)."
+        ]
+      },
+      {
+        "heading": "Step by step: PDF to narrated book in Magicreader",
+        "paragraphs": [
+          "Step 1: Upload your PDF. It opens at once, already split into chapters and pages.",
+          "Step 2: Choose your pages. Skip the contents page, the index or the legal notes, trim to a range on the timeline, or summarize a long document. Light keeps every page as a scene, Medium keeps the key scenes, Strong keeps just the story.",
+          "Step 3: Choose a look. The theme of the text suggests an art style and palette, or describe your own.",
+          "Step 4: Choose a narrator and press play. The first pages are ready in minutes, and the next ones load while you listen."
+        ]
+      },
+      {
+        "heading": "What about scanned PDFs?",
+        "paragraphs": [
+          "A scanned PDF is a set of photos of pages with no text layer, so no tool can read it aloud until the text is recognized. Run it through OCR first: Adobe Acrobat, Google Drive (open the PDF with Google Docs) and most scanner apps can do it. Then upload the result.",
+          "As a quick test, try to select a sentence in your PDF. If you can highlight the words, the PDF has text and is ready to go."
+        ]
+      },
+      {
+        "heading": "Which way should you pick?",
+        "paragraphs": [],
+        "bullets": [
+          "A short document you want to hear once: the read aloud button in your browser or PDF reader",
+          "A report to listen to offline: a PDF to MP3 converter, after cleaning up the text",
+          "A whole book, a manuscript or a long guide: an AI narrator that finds the chapters and strips the clutter",
+          "A story you want to see as well as hear: an illustrated, narrated book"
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "Can I turn a PDF into an audiobook for free?",
+        "a": "Yes. Edge, Adobe Acrobat Reader and the accessibility settings on Mac, iPhone and Android can all read a PDF aloud for free. Magicreader also has a free plan for a short book, painted and narrated in full, so you can hear the difference before paying."
+      },
+      {
+        "q": "Does it work with scanned PDFs?",
+        "a": "Only after OCR. A scan has no text layer, so recognize the text first in Acrobat, Google Drive or a scanner app, then upload the new PDF."
+      },
+      {
+        "q": "Will the page numbers and headers be read out?",
+        "a": "Not in Magicreader. Running headers, footers and page numbers are removed from PDFs before the book is narrated."
+      },
+      {
+        "q": "Can I download the audiobook?",
+        "a": "Yes. You can download the whole book, one chapter or picked scenes as EPUB, PDF or an MP4 film with the narration and music."
+      },
+      {
+        "q": "Can I turn a PDF into a video instead?",
+        "a": "Yes. If you want a short narrated video of a PDF report or guide rather than a book to read, [pdf2vid](https://pdf2vid.com) is built for that."
+      }
+    ]
+  },
+  {
+    "slug": "what-is-immersive-reading",
+    "title": "What Is Immersive Reading? How Reading While Listening Works",
+    "metaTitle": "What Is Immersive Reading? A Plain Guide",
+    "description": "Immersive reading means reading a text while hearing it read aloud, with the words highlighted as they are spoken. What it is, who it helps, how it differs from Microsoft Immersive Reader, and how to try it with any book.",
+    "keyword": "what is immersive reading",
+    "publishedAt": "2026-12-28",
+    "readMinutes": 6,
+    "intro": "Immersive reading is reading and listening at the same time: you follow the text on the page while a voice reads it to you, usually with each word highlighted as it is spoken. Your eyes and ears get the same sentence at once, and that is the whole idea.",
+    "sections": [
+      {
+        "heading": "Immersive reading, defined",
+        "paragraphs": [
+          "The term covers any setup where text and narration are synchronized. The reader sees the words, hears them, and can usually see exactly where the voice is on the page. Teachers also call it reading while listening, assisted reading or read along.",
+          "It is different from listening to an audiobook with your eyes closed, and different from silent reading. The point is the overlap: the voice carries you through the sentence, and the text shows you its shape."
+        ]
+      },
+      {
+        "heading": "Why it helps",
+        "paragraphs": [
+          "Hearing a fluent voice while seeing the words takes some of the work of decoding off the reader, so more attention goes to meaning. Readers hear how a sentence is phrased, where the stress falls and how unfamiliar names are pronounced."
+        ],
+        "bullets": [
+          "Readers with dyslexia, who can follow the text without stalling on every hard word",
+          "Language learners, who connect spelling to sound and hear natural phrasing",
+          "Young readers moving from picture books to chapter books",
+          "Anyone who loses focus reading a long, dense text on a screen",
+          "People who want to get through a book faster without skimming"
+        ]
+      },
+      {
+        "heading": "Immersive reading vs Microsoft Immersive Reader",
+        "paragraphs": [
+          "Many people search for immersive reading because of Microsoft Immersive Reader, a free tool built into Word, OneNote, Outlook, Teams and the Edge browser. It is one well known way to do immersive reading, not the definition of it.",
+          "Immersive Reader focuses on accessibility. It can read text aloud with highlighting, change text size and spacing, split words into syllables, highlight parts of speech, focus on one line at a time and translate the page. It is very good for schoolwork and documents you already have open in Microsoft apps.",
+          "Amazon has a similar feature for books called Immersion Reading, which plays the Audible narration of a Kindle book while highlighting the text, if you own both editions."
+        ]
+      },
+      {
+        "heading": "How to try immersive reading with any book",
+        "paragraphs": [
+          "You do not need a matching ebook and audiobook. Magicreader turns any PDF, DOCX, TXT or Markdown file into a book you read and hear at the same time: a narrator reads each page aloud while the words light up in ink, and the page turns when the voice reaches the end.",
+          "It goes a step further than a highlighter, too. Every page gets its own painting and the book gets its own music theme, so a plain document becomes something you want to sit with. You can lay the words beside the picture, float them on a page, or write them straight onto the painting."
+        ],
+        "ctaPath": "/",
+        "ctaLabel": "Try immersive reading with your own book"
+      },
+      {
+        "heading": "Tips for getting the most out of it",
+        "paragraphs": [],
+        "bullets": [
+          "Pick a voice you like. You will spend hours with it, so a narrator with character beats a neutral one.",
+          "Set the speed a little faster than feels natural. Most readers settle around 1.1x to 1.25x once they are used to it.",
+          "Read along for the hard parts and just listen for the easy ones.",
+          "Use a sleep timer at night so the book stops where you drift off."
+        ]
+      },
+      {
+        "heading": "Where to start",
+        "paragraphs": [
+          "If you live in Word or Edge, start with Immersive Reader, it is already there. If you want to listen to a PDF quickly, see [how to read a PDF aloud on any device](/blog/how-to-read-a-pdf-aloud). If you want a whole book read to you with pictures, open one of the free books in [the Library](/explore) and hear what immersive reading feels like when the book is made for it."
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "What is immersive reading in simple terms?",
+        "a": "Reading a text while a voice reads it to you, with the words highlighted as they are spoken, so you see and hear each sentence at the same time."
+      },
+      {
+        "q": "Is immersive reading the same as Microsoft Immersive Reader?",
+        "a": "No. Immersive Reader is a Microsoft tool that supports immersive reading inside Word, OneNote, Teams, Outlook and Edge. Immersive reading is the general practice and works with any tool that syncs text and audio."
+      },
+      {
+        "q": "Does immersive reading help with dyslexia?",
+        "a": "It is widely used for dyslexia support, because hearing the words while seeing them lowers the effort of decoding and lets the reader focus on meaning."
+      },
+      {
+        "q": "Does immersive reading count as reading?",
+        "a": "Yes. You are following the text with your eyes the whole time. The voice supports the reading, it does not replace it."
+      }
+    ]
+  },
+  {
+    "slug": "how-to-read-a-pdf-aloud",
+    "title": "How to Read a PDF Aloud on Any Device (Free)",
+    "metaTitle": "How to Read a PDF Aloud on Any Device (Free)",
+    "description": "Make any PDF read aloud for free in Edge, Adobe Acrobat Reader, Chrome, Mac, iPhone and Android. Step by step instructions, plus what to use when you want a PDF read to you like an audiobook.",
+    "keyword": "read pdf aloud",
+    "publishedAt": "2026-12-27",
+    "readMinutes": 6,
+    "intro": "Every major browser and operating system can read a PDF aloud for free. Here is where the button is on each one, and what to do when the built in voice is not enough for a long document.",
+    "sections": [
+      {
+        "heading": "Microsoft Edge (Windows and Mac)",
+        "paragraphs": [
+          "Edge has the best free PDF reader that reads aloud. Open the PDF in Edge, then click Read aloud in the toolbar at the top of the document, or press Ctrl+Shift+U.",
+          "Edge highlights each word as it reads. Use Voice options to change the voice and speed, and click anywhere in the text to start from there."
+        ]
+      },
+      {
+        "heading": "Adobe Acrobat Reader",
+        "paragraphs": [
+          "Open the PDF, then go to View, Read Out Loud, Activate Read Out Loud (Shift+Ctrl+Y on Windows, Shift+Cmd+Y on Mac). Then choose Read This Page Only or Read To End Of Document from the same menu.",
+          "The voice and speed are set under Preferences, Reading. Acrobat uses your system voices, so it sounds the same as your computer's other speech features."
+        ]
+      },
+      {
+        "heading": "Google Chrome",
+        "paragraphs": [
+          "Chrome's built in PDF viewer has no read aloud button of its own. The simplest fix is to open the PDF in Edge, or use Chrome's Reading mode on web pages that show the text as HTML. For PDFs, an extension or one of the options below works better."
+        ]
+      },
+      {
+        "heading": "Mac",
+        "paragraphs": [
+          "Turn on System Settings, Accessibility, Spoken Content, Speak selection. Open the PDF in Preview, select the text you want to hear and press Option+Esc. Press it again to stop.",
+          "To hear a whole document, select all with Cmd+A first."
+        ]
+      },
+      {
+        "heading": "iPhone and iPad",
+        "paragraphs": [
+          "Turn on Settings, Accessibility, Spoken Content, Speak Screen. Open the PDF in Files or Books, then swipe down from the top of the screen with two fingers. A small controller appears where you can pause, skip and change the speed, and it turns pages for you."
+        ]
+      },
+      {
+        "heading": "Android",
+        "paragraphs": [
+          "Turn on Select to Speak under Settings, Accessibility. Open the PDF, tap the Select to Speak button and then tap or drag over the text you want to hear. Some phones also offer Reading mode, which reads the screen aloud with a simpler layout."
+        ]
+      },
+      {
+        "heading": "When the built in voice is not enough",
+        "paragraphs": [
+          "These tools are made for accessibility, and they are good at it. For a whole book, a long report or a manuscript, three things start to wear thin: the voices are flat over hours, the headers and page numbers are read out on every page, and there are no chapters to come back to.",
+          "Magicreader reads a PDF like an audiobook instead. It finds the chapters, removes running headers, footers and page numbers, and reads each page aloud with a narrator who has a real persona while the words light up as they are spoken. Every page is painted, there is a music theme underneath, and the next pages load while you listen."
+        ],
+        "ctaPath": "/",
+        "ctaLabel": "Have your PDF read to you in Magicreader"
+      },
+      {
+        "heading": "Quick comparison",
+        "paragraphs": [],
+        "bullets": [
+          "Edge: free, word highlighting, the best default for most people",
+          "Adobe Acrobat Reader: free, works offline, uses system voices",
+          "Mac, iPhone, Android: free, built in, good for a page or two",
+          "Magicreader: chapters, natural narrators, pictures and music, for whole books"
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "What is the best free PDF reader that reads aloud?",
+        "a": "For most people, Microsoft Edge. It is free on Windows and Mac, has natural sounding voices and highlights each word as it reads."
+      },
+      {
+        "q": "Why will my PDF not read aloud?",
+        "a": "It is probably a scanned PDF with no text layer. Try selecting a sentence; if you cannot, run the file through OCR in Acrobat or Google Drive first."
+      },
+      {
+        "q": "Can I save a PDF read aloud as an audio file?",
+        "a": "The built in tools do not save audio. See [how to turn a PDF into an audiobook](/blog/how-to-turn-a-pdf-into-an-audiobook) for ways to keep a file, including an MP4 of the narrated book."
+      }
+    ]
+  },
+  {
+    "slug": "how-to-make-an-audiobook",
+    "title": "How to Make an Audiobook: Record It, Hire a Narrator, or Use AI",
+    "metaTitle": "How to Make an Audiobook: 3 Ways Compared",
+    "description": "How to make an audiobook from your book or manuscript: recording it yourself, hiring a narrator, or AI narration. Costs, equipment, the audio specs stores ask for, and how to choose.",
+    "keyword": "how to make an audiobook",
+    "publishedAt": "2026-12-26",
+    "readMinutes": 8,
+    "intro": "There are three ways to make an audiobook: read it yourself, pay a narrator, or have an AI voice read it. They differ in cost, time and how much control you keep. This guide walks through each, with the practical details that trip people up.",
+    "sections": [
+      {
+        "heading": "Before you start: prepare the manuscript",
+        "paragraphs": [
+          "Whatever route you take, start from a clean final text. Narration is slow and expensive to redo, so fix typos and cut anything that only works on the page first."
+        ],
+        "bullets": [
+          "Remove the table of contents, index and page references like see page 40",
+          "Describe tables, charts and images in a sentence, or cut them",
+          "Mark how unusual names and words should be pronounced",
+          "Split the book into chapters, one audio file each"
+        ]
+      },
+      {
+        "heading": "Option 1: Record it yourself",
+        "paragraphs": [
+          "Reading your own book is the cheapest route and often the most personal, especially for memoir and nonfiction. It is also a lot of work: a finished hour of audio usually takes several hours to record and edit.",
+          "You need a quiet, soft room (a closet full of clothes works), a decent USB or XLR microphone, headphones and free editing software such as Audacity. Read a little slower than feels natural, and record a few seconds of silence in the room so you can match it when you edit."
+        ]
+      },
+      {
+        "heading": "The specs audiobook stores ask for",
+        "paragraphs": [
+          "If you plan to sell on Audible through ACX, your files have to meet its audio requirements. They are a good target for any store:"
+        ],
+        "bullets": [
+          "One chapter per file, with the chapter title read at the start",
+          "Loudness (RMS) between -23 dB and -18 dB, peaks no higher than -3 dB",
+          "Background noise below -60 dB",
+          "0.5 to 1 second of room tone at the start and 1 to 5 seconds at the end",
+          "192 kbps or higher MP3 at 44.1 kHz"
+        ]
+      },
+      {
+        "heading": "Option 2: Hire a narrator",
+        "paragraphs": [
+          "A professional narrator brings voice acting, character work and a studio. Platforms like ACX let you post your book, hear auditions and either pay per finished hour or split royalties with the narrator.",
+          "Expect to pay a few hundred dollars per finished hour for experienced narrators, and plan for a turnaround of weeks rather than days. For fiction with many characters, this is still the gold standard."
+        ]
+      },
+      {
+        "heading": "Option 3: Use AI narration",
+        "paragraphs": [
+          "AI voices have become good enough that many listeners cannot tell them apart from a human over a short stretch. They are fast and cheap, and you can change a line and regenerate it in seconds instead of booking a session.",
+          "Some stores label or limit AI narrated titles, and the rules change often, so check the current terms of each store you plan to sell on. Read more about choosing one in our guide to [AI audiobook generators](/blog/ai-audiobook-generator)."
+        ]
+      },
+      {
+        "heading": "Hear your book before you commit",
+        "paragraphs": [
+          "Before you spend weeks recording or hire a narrator, it helps to hear the book read aloud. Pacing problems and clunky sentences jump out the moment someone speaks them.",
+          "Magicreader turns a DOCX, PDF, TXT or Markdown manuscript into a narrated book in minutes. Pick one of four house narrators or an ElevenLabs voice, or clone or design your own, and listen chapter by chapter with the words lit up as they are read. Every page is illustrated too, which makes it an easy thing to share with beta readers through a read only link or as an MP4."
+        ],
+        "ctaPath": "/",
+        "ctaLabel": "Hear your manuscript read aloud"
+      },
+      {
+        "heading": "Which option is right for you?",
+        "paragraphs": [],
+        "bullets": [
+          "Memoir, or a nonfiction book where your voice is the brand: record it yourself",
+          "Fiction with many characters, aimed at a big store launch: hire a narrator",
+          "Backlist titles, drafts, course material or a tight budget: AI narration",
+          "Children's books and stories you want to see as well as hear: an illustrated, narrated book"
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "How long does it take to make an audiobook?",
+        "a": "Recording yourself usually takes several hours of work per finished hour of audio. A hired narrator takes weeks. AI narration takes minutes to hours depending on the length of the book."
+      },
+      {
+        "q": "How much does it cost to make an audiobook?",
+        "a": "Doing it yourself costs your time plus a microphone. A professional narrator typically costs a few hundred dollars per finished hour. AI narration is a small fraction of that."
+      },
+      {
+        "q": "Can I make an audiobook from a Word document?",
+        "a": "Yes. Magicreader accepts DOCX files and splits them into chapters and pages before narrating them."
+      }
+    ]
+  },
+  {
+    "slug": "ai-audiobook-generator",
+    "title": "AI Audiobook Generator: How to Choose One That Sounds Like a Real Book",
+    "metaTitle": "AI Audiobook Generator: What to Look For",
+    "description": "What separates a good AI audiobook generator from a text to speech box: clean chapters, natural narrators, pacing, voice cloning and the export formats you need. A practical buyer's checklist.",
+    "keyword": "ai audiobook generator",
+    "publishedAt": "2026-12-24",
+    "readMinutes": 6,
+    "intro": "An AI audiobook generator takes the text of a book and gives back narration. The voices are now the easy part. What makes one worth using is everything around the voice: how it handles the book's structure, how it paces a scene, and what you can do with the result.",
+    "sections": [
+      {
+        "heading": "What an AI audiobook generator actually does",
+        "paragraphs": [
+          "It extracts the text from your file, splits it into sections, sends each section to a speech model and stitches the audio together. Cheap tools stop there. Good ones also clean up the text, find chapters, choose how fast to read and let you fix lines without regenerating the whole book."
+        ]
+      },
+      {
+        "heading": "The checklist",
+        "paragraphs": [],
+        "bullets": [
+          "Clean input: does it strip page numbers, running headers and footnote markers, or read them out?",
+          "Real chapters: can you jump between chapters and resume where you stopped?",
+          "Narrators with character: is there a voice you would happily hear for ten hours?",
+          "Pacing: does it slow down for a tense scene and speed up for dialogue, or read everything at one speed?",
+          "Your own voice: can you clone or design a voice?",
+          "Read along: can you see the words as they are spoken?",
+          "Exports: can you download an EPUB, PDF or video, or only stream it?",
+          "Formats in: PDF, DOCX, TXT and Markdown at the least"
+        ]
+      },
+      {
+        "heading": "ElevenLabs and the voice layer",
+        "paragraphs": [
+          "Many AI audiobook tools, including ours, are built on ElevenLabs voices, because they are among the most natural available. ElevenLabs also lets you create audiobooks directly. If all you need is a voice reading your text, that may be enough.",
+          "The difference between tools built on the same voices is the book layer on top: how the text is prepared, how the reading is paced and how the finished book looks and feels."
+        ]
+      },
+      {
+        "heading": "Where Magicreader fits",
+        "paragraphs": [
+          "Magicreader is an AI audiobook generator that also illustrates the book. Upload a PDF, DOCX, TXT or Markdown file, choose which pages to keep, pick a look and a narrator, and every page is painted and read aloud.",
+          "Four original house narrators each come with a portrait, a persona and a sample, and you can use any voice from the ElevenLabs library or clone or design your own. Words light up in ink as they are spoken, the pace follows the tone of the text, and a music theme composed for the book plays underneath at a volume you set relative to the voice.",
+          "Download the whole book, one chapter or picked scenes as EPUB, PDF or an MP4 film, or share a read only link."
+        ],
+        "ctaPath": "/",
+        "ctaLabel": "Make an AI audiobook with Magicreader"
+      },
+      {
+        "heading": "Mistakes to avoid",
+        "paragraphs": [],
+        "bullets": [
+          "Uploading a scanned PDF without OCR. There is no text to read.",
+          "Narrating the front matter. Skip the copyright page, contents and index.",
+          "Picking a voice from a one line sample. Listen to a full page before you commit.",
+          "Ignoring store rules. Check whether the store you plan to sell on accepts AI narration."
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "What is the best AI audiobook generator?",
+        "a": "It depends on the book. For plain narration, a voice tool on its own may be enough. For a book you want to read along with, with chapters, pacing and illustrations, use a tool built around the book rather than the voice."
+      },
+      {
+        "q": "Can I use my own voice?",
+        "a": "In Magicreader, yes. You can clone your voice from a recording or design a new one in the Voice studio."
+      },
+      {
+        "q": "Is AI audiobook narration allowed on Audible?",
+        "a": "Store rules for AI narration change often. Check the current terms of each store before you publish."
+      }
+    ]
+  },
+  {
+    "slug": "ai-storybook-generator",
+    "title": "AI Storybook Generator: Turn Your Own Story Into an Illustrated, Narrated Book",
+    "metaTitle": "AI Storybook Generator for Your Own Stories",
+    "description": "Use an AI storybook generator to turn a story you wrote into a picture book: consistent characters, an art style that fits, a narrator for bedtime and a book you can download or share.",
+    "keyword": "ai storybook generator",
+    "publishedAt": "2026-12-22",
+    "readMinutes": 6,
+    "intro": "Most AI storybook generators write the story for you. That is fun once, but the stories people treasure are their own: the one you made up at bedtime, the one your child dictated, the fairy tale your grandmother told. This guide is about turning those into a real illustrated book.",
+    "sections": [
+      {
+        "heading": "Two kinds of AI storybook generator",
+        "paragraphs": [
+          "Prompt first tools take a few words, like a dragon who is afraid of the dark, and write and illustrate a short story. They are quick and the results are often generic.",
+          "Story first tools start from text you already have and illustrate it. You keep every word, and the AI's job is to picture it well. Magicreader is a story first tool."
+        ]
+      },
+      {
+        "heading": "What makes a storybook feel like a real book",
+        "paragraphs": [],
+        "bullets": [
+          "The same characters on every page, not a new face each time",
+          "One art style and palette from cover to cover",
+          "Pictures that show what the words describe, scene by scene",
+          "A voice that reads it the way you would at bedtime",
+          "Something you can keep: a file to download, print or share"
+        ]
+      },
+      {
+        "heading": "How Magicreader turns your story into a book",
+        "paragraphs": [
+          "Type your story into a document or a text file and upload it. Magicreader splits it into pages and designs the book in one pass: its style, its palette and its recurring characters, so your hero looks the same on page one and page twenty.",
+          "The theme of your story suggests a look, or you can choose one of nine, from storybook watercolour to starry night oil, pen and ink or film still, or describe your own. Then pick a narrator. Each page is painted as soon as its scene is ready, and some become short animated scenes."
+        ],
+        "ctaPath": "/",
+        "ctaLabel": "Turn your story into an illustrated book"
+      },
+      {
+        "heading": "Made for bedtime",
+        "paragraphs": [
+          "Bedtime is where storybooks live, so the reader is built for it. A narrator reads each page while the words light up, the page turns on its own, and a gentle music theme plays underneath. Set a sleep timer and the book stops by itself.",
+          "Children who are learning to read can follow the highlighted words, which is a simple form of [immersive reading](/blog/what-is-immersive-reading)."
+        ]
+      },
+      {
+        "heading": "Ideas for stories to turn into books",
+        "paragraphs": [],
+        "bullets": [
+          "The bedtime story you have told so often you know it by heart",
+          "A story your child wrote or dictated, illustrated as a keepsake",
+          "Family history or a grandparent's tale, read in a voice you design",
+          "A classroom story written together by a class",
+          "Public domain fairy tales and fables, in a style of your choosing"
+        ]
+      },
+      {
+        "heading": "Keep it and share it",
+        "paragraphs": [
+          "When the book is ready, download it as an EPUB for an e-reader, a PDF to print, or an MP4 film with the narration and music. Or send family a read only link so they can open it in a browser. Browse [the Library](/explore) to see finished books before you make your own."
+        ]
+      }
+    ],
+    "faq": [
+      {
+        "q": "Can an AI storybook generator keep characters consistent?",
+        "a": "Good ones can. Magicreader designs the book's recurring characters once at the start and uses them on every page, so they keep the same look throughout."
+      },
+      {
+        "q": "Does it write the story for me?",
+        "a": "No. Magicreader illustrates and narrates a story you bring, so every word stays yours."
+      },
+      {
+        "q": "Can I print the book?",
+        "a": "Yes. Download it as a PDF to print, or as an EPUB or MP4."
+      },
+      {
+        "q": "Can I use my own voice as the narrator?",
+        "a": "Yes. You can clone your own voice or design a new one, so a parent or grandparent, with their permission, can read the story even when they are not there."
+      }
+    ]
+  }
+]

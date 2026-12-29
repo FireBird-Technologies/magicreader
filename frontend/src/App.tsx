@@ -5,6 +5,7 @@ import { Logo, Shell } from "./components/Shell";
 import { StarryScene } from "./components/StarryScene";
 import { ThemeSwitch } from "./components/ThemeSwitch";
 import { useAuth } from "./lib/auth";
+import BlogIndex, { BlogPostPage } from "./pages/Blog";
 import Explore, { FeaturedReader } from "./pages/Explore";
 import Library from "./pages/Library";
 import Preparing from "./pages/Preparing";
@@ -56,6 +57,8 @@ export default function App() {
       <Route path="/book/:id/preparing" element={<Protected><Preparing /></Protected>} />
       <Route path="/explore" element={<Public><Explore /></Public>} />
       <Route path="/explore/:slug" element={<Public><FeaturedReader /></Public>} />
+      <Route path="/blog" element={<Public><BlogIndex /></Public>} />
+      <Route path="/blog/:slug" element={<Public><BlogPostPage /></Public>} />
       <Route path="/s/:token" element={<SharedShell><Reader shared /></SharedShell>} />
       <Route path="/voice" element={<Protected><VoiceStudio /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
