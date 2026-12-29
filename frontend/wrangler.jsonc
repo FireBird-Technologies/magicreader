@@ -11,7 +11,7 @@
     "run_worker_first": ["/api/*", "/media/*"]
   },
   "vars": {
-    // Where the backend runs, with no trailing slash. Replace before going live.
-    "BACKEND_URL": "https://REPLACE-WITH-BACKEND-URL"
+    // Where the backend runs (the DigitalOcean Droplet, see deploy/), with no trailing slash.
+    "BACKEND_URL": "https://api.magicreader.io"
   }
 }

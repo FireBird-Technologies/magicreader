@@ -1,0 +1,8 @@
+.venv
+.env
+.env.*
+!.env.example
+*.db
+*.db.*
+media
+**/__pycache__
