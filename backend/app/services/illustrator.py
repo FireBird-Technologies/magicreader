@@ -15,6 +15,7 @@ providers' result URLs expire.
 
 import asyncio
 import base64
+from datetime import datetime, timezone
 import logging
 import mimetypes
 import random
@@ -158,6 +159,8 @@ async def illustrate_book(book_id: int) -> None:
         owner = db.get(User, book.user_id)
         # Some pages become moving paintings at random (paid plan, ElevenLabs configured).
         video_share = settings.video_page_share if owner and has_paid_plan(owner) and settings.elevenlabs_api_key else 0.0
+        # The opening scene always moves, on every plan: it is the book's first impression.
+        opening = min(book.pages, key=lambda p: p.index).id if book.pages and settings.elevenlabs_api_key else None
 
         # a look chosen during setup is kept as it is
         chosen = {"art_style": book.art_style, "recurring_elements": book.recurring_elements, "story": book.story,
@@ -202,6 +205,7 @@ async def illustrate_book(book_id: int) -> None:
     llm_gate = asyncio.Semaphore(LLM_CONCURRENCY)
     image_gate = asyncio.Semaphore(IMAGE_CONCURRENCY)
     enabled = images_enabled()
+    opening_video: list[asyncio.Task] = []
 
     async with httpx.AsyncClient() as client:
 
@@ -212,11 +216,14 @@ async def illustrate_book(book_id: int) -> None:
             async with image_gate:
                 try:
                     await _paint(client, page_id, prompt, style["art_style"], chapter_title)
-                    if random.random() < video_share and _status(page_id) == "ready":
+                    first = page_id == opening
+                    if (first or random.random() < video_share) and _status(page_id) == "ready":
                         _save_page(page_id, video_status="pending")
                         task = asyncio.create_task(animate_page(page_id))
                         _video_tasks.add(task)
                         task.add_done_callback(_video_tasks.discard)
+                        if first:
+                            opening_video.append(task)
                 except Exception:
                     log.exception("image failed for page %s", page_id)
                     _save_page(page_id, image_status="failed")
@@ -260,11 +267,14 @@ async def illustrate_book(book_id: int) -> None:
             by_chapter.setdefault(b[0][1], []).append(b)
         await asyncio.gather(*(run_chapter(cb) for cb in by_chapter.values()))
         await asyncio.gather(*paintings)
+    # the book opens on its moving scene, so it is ready once that is made (or has failed)
+    await asyncio.gather(*opening_video, return_exceptions=True)
 
     with SessionLocal() as db:
         book = db.get(Book, book_id)
         if book:
             book.status = "ready"
+            book.ready_at = datetime.now(timezone.utc).replace(tzinfo=None)
             db.commit()
 
 
@@ -274,6 +284,7 @@ async def regenerate_page(page_id: int) -> None:
         if not page:
             return
         prompt, art_style, chapter = page.scene_prompt or page.text[:300], page.book.art_style, page.chapter_title
+        opening = page.index == 0
     if not images_enabled():
         return
     _save_page(page_id, image_status="pending")
@@ -283,6 +294,11 @@ async def regenerate_page(page_id: int) -> None:
         except Exception:
             log.exception("image regenerate failed for page %s", page_id)
             _save_page(page_id, image_status="failed")
+            return
+    # the opening scene moves again once it is redrawn
+    if opening and settings.elevenlabs_api_key and _status(page_id) == "ready":
+        _save_page(page_id, video_status="pending")
+        await animate_page(page_id)
 
 
 async def animate_page(page_id: int) -> None:

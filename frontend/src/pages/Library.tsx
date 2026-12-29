@@ -166,8 +166,9 @@ export default function Library() {
               </Link>
             </Tilt>
             {b.status === "draft" && (
-              <span className="pointer-events-none absolute left-3 top-3 z-10 rounded-full bg-sun px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-night">
-                Finish setting up
+              <span className="pointer-events-none absolute left-2 top-2 z-10 whitespace-nowrap rounded-full bg-sun px-2 py-1 font-mono text-[9px] uppercase tracking-[0.1em] text-night sm:left-3 sm:top-3 sm:px-2.5 sm:text-[10px] sm:tracking-[0.14em]">
+                <span className="sm:hidden">Set up</span>
+                <span className="hidden sm:inline">Finish setting up</span>
               </span>
             )}
             {confirming === b.id ? (

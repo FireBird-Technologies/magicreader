@@ -1,4 +1,5 @@
-import { Check, Lock, Mic, Pause, Play, Search, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
+import { Check, Lock, Mic, Pause, Play, Plus, Search, Sparkles, Trash2, Upload, Wand2, X } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { UpgradeButton } from "../components/Shell";
 import { api, type MyVoice, type PremadeVoice, type VoiceLibrary, type VoiceSettings } from "../lib/api";
@@ -34,7 +35,8 @@ function usePlayer() {
 }
 
 export default function VoiceStudio() {
-  const [tab, setTab] = useState<Tab>("library");
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => (params.get("make") === "design" ? "design" : params.get("make") === "clone" ? "clone" : "library"));
   const [lib, setLib] = useState<VoiceLibrary | null>(null);
   const [error, setError] = useState("");
 
@@ -48,10 +50,11 @@ export default function VoiceStudio() {
     load();
   }, []);
 
-  const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
-    { id: "library", label: "Voices & settings", icon: <Mic size={15} /> },
-    { id: "clone", label: "Clone a voice", icon: <Upload size={15} /> },
-    { id: "design", label: "Design a voice", icon: <Wand2 size={15} /> },
+  // short names for phones, where all three share one row
+  const tabs: { id: Tab; label: string; short: string; icon: ReactNode }[] = [
+    { id: "library", label: "Voices & settings", short: "Voices", icon: <Mic size={15} /> },
+    { id: "clone", label: "Clone a voice", short: "Clone", icon: <Upload size={15} /> },
+    { id: "design", label: "Design a voice", short: "Design", icon: <Wand2 size={15} /> },
   ];
 
   return (
@@ -62,16 +65,17 @@ export default function VoiceStudio() {
         <p className="mt-3 text-muted">Choose who narrates your books, and how they sound.</p>
       </div>
 
-      <div className="glass rise mt-8 inline-flex rounded-minimal p-1 shadow-depth" style={{ ["--d" as string]: "120ms" }}>
+      <div className="glass rise mt-8 flex max-w-full rounded-minimal p-1 shadow-depth sm:inline-flex" style={{ ["--d" as string]: "120ms" }}>
         {tabs.map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id)}
-            className={`flex items-center gap-2 rounded-tight px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] transition duration-300 ${
+            className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-tight px-2 py-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.1em] transition duration-300 sm:flex-none sm:gap-2 sm:px-3 sm:text-[11px] sm:tracking-[0.14em] ${
               tab === t.id ? "bg-sun text-night shadow-[0_6px_16px_-8px_rgb(201_142_28/0.9)]" : "text-muted hover:text-ink"
             }`}
           >
-            {t.icon} {t.label}
+            {t.icon} <span className="sm:hidden">{t.short}</span>
+            <span className="hidden sm:inline">{t.label}</span>
           </button>
         ))}
       </div>
@@ -193,7 +197,7 @@ function LibraryTab({ lib, reload, onCreate }: { lib: VoiceLibrary; reload: () =
   );
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1fr_380px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-8">
         {lib.mine.length > 0 && (
           <section>
@@ -208,10 +212,12 @@ function LibraryTab({ lib, reload, onCreate }: { lib: VoiceLibrary; reload: () =
         {lib.house.length > 0 && (
           <section>
             <h2 className="label">The cast</h2>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {/* on wide screens the + stands as a slim column beside both rows of the cast */}
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_10.5rem]">
               {lib.house.map((v) => (
                 <NarratorCard key={v.voice_id} voice={v} compact selected={selected === v.voice_id} onSelect={() => setSelected(v.voice_id)} />
               ))}
+              <CreateTile onDesign={() => onCreate("design")} onClone={() => onCreate("clone")} />
             </div>
           </section>
         )}
@@ -229,7 +235,6 @@ function LibraryTab({ lib, reload, onCreate }: { lib: VoiceLibrary; reload: () =
             </label>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {!q && <CreateTile onDesign={() => onCreate("design")} onClone={() => onCreate("clone")} />}
             {library.map((v) => (
               <LibraryCard
                 key={v.voice_id}
@@ -311,26 +316,35 @@ function LibraryTab({ lib, reload, onCreate }: { lib: VoiceLibrary; reload: () =
 
 // ------------------------------------------------------------------ library cards
 
-/** The first tile in the library: make a narrator of your own. */
+/** The + after the cast: make a narrator of your own, by description or from your voice. */
 function CreateTile({ onDesign, onClone }: { onDesign: () => void; onClone: () => void }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="flex aspect-[3/4] flex-col items-center justify-center gap-3 rounded-minimal border-2 border-dashed border-sun/50 bg-sun/[0.06] p-4 text-center transition hover:border-sun">
-      <span className="relative flex h-14 w-14 items-center justify-center rounded-full bg-sun text-night shadow-lift">
-        <Wand2 size={22} />
-        <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-night text-sun ring-2 ring-canvas">
-          <Mic size={12} />
-        </span>
-      </span>
-      <p className="text-sm font-semibold leading-tight">Create your own narrator</p>
-      <p className="text-[11px] leading-snug text-muted">Describe a voice, or clone yourself to read your books.</p>
-      <div className="flex w-full flex-col gap-1.5">
-        <button className="btn-primary !py-1.5 text-xs" onClick={onDesign}>
-          <Sparkles size={12} /> Design a voice
+    <div className="relative flex min-h-[14rem] flex-col items-center justify-center gap-3 rounded-minimal border-2 border-dashed border-sun/45 bg-sun/[0.05] p-5 text-center transition hover:border-sun hover:bg-sun/[0.08] xl:col-start-4 xl:row-span-2 xl:row-start-1 xl:px-3">
+      {open ? (
+        <>
+          <button type="button" className="btn-ghost absolute right-2 top-2 !p-1.5" onClick={() => setOpen(false)} aria-label="Close">
+            <X size={14} />
+          </button>
+          <p className="text-sm font-semibold">Your own narrator</p>
+          <div className="flex w-full max-w-[220px] flex-col gap-2">
+            <button className="btn-primary !px-2 !py-2 text-xs sm:text-sm xl:text-xs" onClick={onDesign}>
+              <Sparkles size={13} /> Design a voice
+            </button>
+            <button className="btn-outline !px-2 !py-2 text-xs sm:text-sm xl:text-xs" onClick={onClone}>
+              <Mic size={13} /> Clone yourself
+            </button>
+          </div>
+          <p className="text-[11px] leading-snug text-muted">Describe a voice in a sentence, or record yours.</p>
+        </>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)} className="group flex h-full w-full flex-col items-center justify-center gap-3" aria-label="Make your own narrator">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-sun text-night shadow-lift transition group-hover:scale-105">
+            <Plus size={30} strokeWidth={2.5} />
+          </span>
+          <span className="text-sm font-semibold">Make a narrator</span>
         </button>
-        <button className="btn-outline !py-1.5 text-xs" onClick={onClone}>
-          <Mic size={12} /> Clone yourself
-        </button>
-      </div>
+      )}
     </div>
   );
 }

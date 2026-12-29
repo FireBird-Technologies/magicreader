@@ -130,6 +130,15 @@ Readers sign in with Google, or with an email and password. A new email account 
 
 Codes are sent through Resend from `AUTH_EMAIL_FROM` (or `UPDATE_EMAIL_FROM`). On a local server with no `RESEND_API_KEY`, the code is written to the backend log instead, so you can try sign-up without an email account.
 
+## Feedback
+
+Readers can send a message from the Feedback button in the top bar, signed in or not. Four minutes after a book finishes, its owner is asked to rate it from 1 to 5 stars, with an optional note; each book is asked about once. Both land in the `feedback` table. To read them, run this from the `backend` folder:
+
+```bash
+python scripts/feedback.py            # the latest 50
+python scripts/feedback.py --ratings  # ratings only, with the average
+```
+
 ## Update emails
 
 Product updates go out in small daily batches through [Resend](https://resend.com). Set `RESEND_API_KEY`, `UPDATE_EMAIL_FROM` and `API_URL` in `backend/.env`, then schedule one from the `backend` folder:

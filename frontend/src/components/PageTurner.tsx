@@ -4,8 +4,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
  * Turns pages like a real book. When the page changes, the old page is lifted off the
  * spine as a leaf and swung over to the other side: its front is the half of the old
  * spread being turned, its back is the matching half of the new spread. Underneath,
- * the new spread is already there. On narrow screens (one column, no spine) the new
- * page slides in instead.
+ * the new spread is already there. A single page (portrait) turns whole on its left
+ * edge, like the page of a paperback. On narrow screens showing the old stacked
+ * layout, the new page slides in instead.
  *
  * render(i, ghost) draws spread i; ghost copies are drawn for the turning leaf and
  * should not be interactive.
@@ -40,12 +41,15 @@ export function PageTurner({
   index,
   render,
   className = "",
+  single = false,
 }: {
   index: number;
   render: (i: number, ghost: boolean) => ReactNode;
   className?: string;
+  /** one page, not a spread: the whole page turns */
+  single?: boolean;
 }) {
-  const wide = useWide();
+  const wide = useWide() || single;
   const [turn, setTurn] = useState<Turn | null>(null);
   const prev = useRef(index);
 
@@ -65,6 +69,33 @@ export function PageTurner({
   }, [turn]);
 
   const forward = turn?.dir === 1;
+  const ease = "cubic-bezier(.645,.045,.355,1)";
+  if (single) {
+    return (
+      <div className={`relative h-full ${className}`}>
+        <div className="h-full">{render(index, false)}</div>
+        {turn && (
+          <div key={turn.key} className="pointer-events-none absolute inset-0 z-50 [perspective:2400px]">
+            {/* turning back, the old page stays put while the earlier one swings back over it */}
+            {!forward && (
+              <div className="absolute inset-0">
+                {render(turn.from, true)}
+                <div className="absolute inset-0 bg-black" style={{ animation: `turn-shadow ${DURATION}ms ${ease} both` }} />
+              </div>
+            )}
+            {forward && <div className="absolute inset-0 bg-black" style={{ animation: `turn-shadow ${DURATION}ms ${ease} both` }} />}
+            <div
+              className="absolute inset-0 origin-left [backface-visibility:hidden] [transform-style:preserve-3d]"
+              style={{ animation: `turn-forward ${DURATION}ms ${ease} ${forward ? "normal" : "reverse"} both` }}
+            >
+              {render(forward ? turn.from : turn.to, true)}
+              <div className="absolute inset-0" style={{ animation: `turn-shade ${DURATION}ms ease-in ${forward ? "normal" : "reverse"} both`, background: "linear-gradient(90deg, rgb(0 0 0/.35), transparent 60%)" }} />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className={`relative ${className}`}>
       {/* the live page; on narrow screens it slides in */}

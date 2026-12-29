@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Moon, Music, Pause, Play, Type, Volume2, VolumeX } from "lucide-react";
+import { Check, ChevronDown, Moon, Music, Pause, Play, Type, Volume2, VolumeX, Plus } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Book, HouseVoice, MyVoice } from "../lib/api";
 import type { ReaderPrefs } from "../lib/readerPrefs";
@@ -191,6 +192,15 @@ export function NarrationPanel({
                   </div>
                 );
               })}
+              <Link
+                to="/voice?make=design"
+                title="Make your own narrator"
+                aria-label="Make your own narrator"
+                className="flex aspect-[3/4] flex-col items-center justify-center gap-1.5 rounded-tight border-2 border-dashed border-sun/45 text-sun transition hover:border-sun hover:bg-sun/[0.08]"
+              >
+                <Plus size={22} strokeWidth={2.5} />
+                <span className="text-[10px] font-medium text-muted">Your own</span>
+              </Link>
             </div>
             {mine && mine.length > 0 && (
               <select
@@ -358,6 +368,17 @@ export function TextPanel({ prefs, update }: { prefs: ReaderPrefs; update: (p: P
               </button>
             ))}
           </div>
+        </Field>
+        <Field label="Page shape">
+          <Segmented
+            options={[
+              { value: "auto", label: "Auto" },
+              { value: "landscape", label: "Landscape" },
+              { value: "portrait", label: "Portrait" },
+            ]}
+            value={prefs.shape}
+            onChange={(shape) => update({ shape })}
+          />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Text size">

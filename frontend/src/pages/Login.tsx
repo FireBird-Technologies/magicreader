@@ -1,8 +1,7 @@
-import { GoogleLogin } from "@react-oauth/google";
 import { ArrowDown } from "lucide-react";
-import { useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { EmailAuthButton } from "../components/EmailAuth";
+import { FeedbackButton } from "../components/Feedback";
+import { SignInButton } from "../components/SignIn";
 import { Logo } from "../components/Shell";
 import { StarryScene } from "../components/StarryScene";
 import { ThemeSwitch } from "../components/ThemeSwitch";
@@ -14,7 +13,6 @@ import { Volume, type VolumeBook } from "../components/Volume";
 import { NarratorCard, useCast } from "../components/NarratorCard";
 import { FEATURED } from "../featured";
 import { useAuth } from "../lib/auth";
-import { useTheme } from "../lib/theme";
 
 const features = [
   {
@@ -51,35 +49,11 @@ const shelf: (VolumeBook & { slug: string })[] = FEATURED.map((b) => ({
 
 export default function Login() {
   const cast = useCast();
-  const { user, loading, loginWithGoogle } = useAuth();
-  const { theme } = useTheme();
-  const [error, setError] = useState("");
+  const { user, loading } = useAuth();
 
   if (!loading && user) return <Navigate to="/library" replace />;
 
-  const signIn = (
-    <div className="flex flex-col items-center gap-3">
-      <div className="glass rounded-full p-1.5 shadow-lift">
-        <GoogleLogin
-          theme={theme === "dark" ? "filled_black" : "outline"}
-          shape="pill"
-          size="large"
-          text="continue_with"
-          onSuccess={async (res) => {
-            setError("");
-            try {
-              if (res.credential) await loginWithGoogle(res.credential);
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
-          onError={() => setError("Google sign-in failed")}
-        />
-      </div>
-      <EmailAuthButton />
-      {error && <p className="text-sm text-ember">{error}</p>}
-    </div>
-  );
+  const signIn = <SignInButton />;
 
   return (
     <div className="relative">
@@ -88,7 +62,10 @@ export default function Login() {
         <StarryScene variant="hero" />
         <header className="relative z-10 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4">
           <Logo />
-          <ThemeSwitch />
+          <div className="flex items-center gap-2">
+            <FeedbackButton />
+            <ThemeSwitch />
+          </div>
         </header>
 
         <div className="relative z-10 mx-auto flex max-w-3xl flex-1 flex-col items-center justify-center px-4 pb-24 text-center">

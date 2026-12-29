@@ -4,6 +4,7 @@ import { NavLink } from "react-router-dom";
 import { startCheckout } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { StarryScene } from "./StarryScene";
+import { FeedbackButton, RatingPrompt } from "./Feedback";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 /** The mark: "Mr" set over an open book. */
@@ -117,6 +118,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 <UpgradeButton className="!py-1.5" />
               )}
             </span>
+            <FeedbackButton />
             <ThemeSwitch />
             {user && (
               <div className="group relative">
@@ -141,6 +143,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="relative">{children}</main>
+      <RatingPrompt />
     </div>
   );
 }

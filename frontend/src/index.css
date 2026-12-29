@@ -115,7 +115,7 @@
       transition duration-300 ease-out disabled:cursor-not-allowed disabled:opacity-50;
     isolation: isolate;
   }
-  /* A swatch of chrome yellow with a brushed, uneven edge */
+  /* A flat swatch of chrome yellow with a brushed, uneven edge */
   .btn-primary {
     @apply btn text-night hover:-translate-y-px active:translate-y-0;
   }
@@ -125,9 +125,7 @@
     inset: 0;
     z-index: -1;
     border-radius: 3px;
-    background:
-      repeating-linear-gradient(100deg, rgb(255 255 255 / 0.14) 0 2px, transparent 2px 7px),
-      linear-gradient(180deg, #f8d659, rgb(var(--sun)) 55%, #e0a91c);
+    background: rgb(var(--sun));
     filter: url(#brush);
     box-shadow: 0 6px 16px -6px rgb(201 142 28 / 0.7);
     transition: box-shadow 0.3s;

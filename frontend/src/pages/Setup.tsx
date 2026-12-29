@@ -133,16 +133,16 @@ export default function Setup() {
           <span className="eyebrow">New book</span>
           <h1 className="mt-3 truncate text-4xl font-semibold tracking-[-0.03em]">{book?.title ?? "\u00a0"}</h1>
         </div>
-        <ol className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em]">
+        <ol className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] sm:gap-2">
           <li className="flex items-center gap-2 text-muted">
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-sun text-night">
               <Check size={12} strokeWidth={3} />
             </span>
-            Upload
+            <span className="hidden sm:inline">Upload</span>
           </li>
           {STEPS.map((s, i) => (
-            <li key={s} className="flex items-center gap-2">
-              <span className="h-px w-6 bg-line/25" />
+            <li key={s} className="flex items-center gap-1.5 sm:gap-2">
+              <span className="h-px w-3 bg-line/25 sm:w-6" />
               <button
                 onClick={() => i < step && setStep(i)}
                 className={`flex items-center gap-2 ${i === step ? "text-ink" : i < step ? "text-muted hover:text-ink" : "text-muted/60"}`}
@@ -154,7 +154,8 @@ export default function Setup() {
                 >
                   {i < step ? <Check size={12} strokeWidth={3} /> : i + 1}
                 </span>
-                {s}
+                {/* on a phone only the current step is named */}
+                <span className={i === step ? "" : "hidden sm:inline"}>{s}</span>
               </button>
             </li>
           ))}
@@ -248,7 +249,7 @@ export default function Setup() {
 
         {step === 1 && (
           <Step title="How should it look?" sub="We suggested a look from your document's theme. Pick it, choose another, or describe your own.">
-            <div className="grid gap-4 lg:grid-cols-[1.1fr_2fr]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)]">
               {/* suggested from the text */}
               <button
                 onClick={() => setLook("suggested")}

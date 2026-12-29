@@ -1,8 +1,10 @@
-import { ArrowLeft, Check, Eye, EyeOff, Mail, X } from "lucide-react";
+import { GoogleLogin } from "@react-oauth/google";
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type User } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { useTheme } from "../lib/theme";
 
 type Step = "signin" | "signup" | "verify" | "forgot" | "reset-code" | "reset-password";
 type Session = { token: string; user: User };
@@ -16,29 +18,30 @@ const RULES: { label: string; ok: (p: string) => boolean }[] = [
 ];
 
 const TITLES: Record<Step, [string, string]> = {
-  signin: ["Sign in with email", "Welcome back to your shelf."],
-  signup: ["Make an account", "We'll email you a code to confirm it's you."],
+  signin: ["Sign in", "Welcome to your shelf."],
+  signup: ["Make an account", "With Google, or with your email and a code we send you."],
   verify: ["Check your email", ""],
   forgot: ["Reset your password", "We'll email you a code to choose a new one."],
   "reset-code": ["Check your email", ""],
   "reset-password": ["Choose a new password", "Other devices will be signed out."],
 };
 
-/** "Continue with email": a small text button that opens the email sign-in dialog. */
-export function EmailAuthButton({ className = "" }: { className?: string }) {
+/** The one sign-in button: opens a dialog with Google first, then email and password. */
+export function SignInButton({ className = "", label = "Sign in" }: { className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`group inline-flex items-center gap-1.5 text-sm text-ink/75 underline-offset-4 hover:text-ink hover:underline ${className}`}>
-        <Mail size={14} className="opacity-70 group-hover:opacity-100" /> Continue with email
+      <button type="button" onClick={() => setOpen(true)} className={`btn-primary group !px-6 !py-3 !text-base ${className}`}>
+        {label} <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
       </button>
-      {open && <EmailAuthDialog onClose={() => setOpen(false)} />}
+      {open && <SignInDialog onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function EmailAuthDialog({ onClose }: { onClose: () => void }) {
-  const { setSession } = useAuth();
+function SignInDialog({ onClose }: { onClose: () => void }) {
+  const { setSession, loginWithGoogle } = useAuth();
+  const { theme } = useTheme();
   const [step, setStep] = useState<Step>("signin");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -150,15 +153,39 @@ function EmailAuthDialog({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <form onSubmit={submit} className="mt-5 space-y-3" noValidate>
+        {(step === "signin" || step === "signup") && (
+          <>
+            <div className="mt-5 flex justify-center">
+              <GoogleLogin
+                theme={theme === "dark" ? "filled_black" : "outline"}
+                shape="pill"
+                size="large"
+                width="300"
+                text={step === "signup" ? "signup_with" : "continue_with"}
+                onSuccess={async (res) => {
+                  setError("");
+                  try {
+                    if (res.credential) await loginWithGoogle(res.credential);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+                onError={() => setError("Google sign-in didn't finish. Try again.")}
+              />
+            </div>
+            <div className="eyebrow my-4 flex items-center gap-3 before:h-px before:flex-1 before:bg-line/20 after:h-px after:flex-1 after:bg-line/20">or with email</div>
+          </>
+        )}
+
+        <form onSubmit={submit} className={`${step === "signin" || step === "signup" ? "" : "mt-5 "}space-y-3`} noValidate>
           {step === "signup" && (
             <Field label="Your name">
-              <input ref={first} className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={200} placeholder="Optional" />
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={200} placeholder="Optional" />
             </Field>
           )}
           {(step === "signin" || step === "signup" || step === "forgot") && (
             <Field label="Email">
-              <input ref={step === "signup" ? undefined : first} className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" required />
+              <input ref={step === "forgot" ? first : undefined} className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" inputMode="email" required />
             </Field>
           )}
           {codeStep && (
