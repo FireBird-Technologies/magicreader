@@ -99,6 +99,40 @@ def quick_scene(chapter_title: str, text: str, recurring: str) -> str:
     return f"{where}An illustration of the most vivid moment in this passage: {words}.{looks}"
 
 
+# ---- the first page, painted early: while the reader is still picking a look in setup
+
+# (page id, art style, page text) -> the painting of it: (url, generation id, scene prompt), or None if it failed
+_previews: dict[tuple[int, str, str], asyncio.Task] = {}
+
+
+def start_preview(page_id: int, chapter_title: str, text: str, recurring: str, art_style: str) -> None:
+    """Paint a draft's first page in a look the reader is considering, in the background. Each look
+    is painted once; illustrate_book uses the painting if the reader keeps that look and that page."""
+    key = (page_id, art_style, text)
+    if key in _previews or not images_enabled():
+        return
+    scene = quick_scene(chapter_title, text, recurring)
+
+    async def paint() -> tuple[str, str | None, str] | None:
+        async with httpx.AsyncClient() as client:
+            try:
+                url, generation_id = await _generate_image(client, scene, art_style)
+                return url, generation_id, scene
+            except Exception:
+                log.warning("preview of page %s failed; it is painted again after setup", page_id, exc_info=True)
+                return None
+
+    _previews[key] = asyncio.create_task(paint())
+
+
+async def _take_preview(page_id: int, art_style: str, text: str) -> tuple[str, str | None, str] | None:
+    task = _previews.pop((page_id, art_style, text), None)
+    # the other looks tried for this page are not needed any more
+    for key in [k for k in _previews if k[0] == page_id]:
+        _previews.pop(key, None)
+    return await task if task else None
+
+
 def _declined(exc: Exception) -> bool:
     """The image or video service refused the prompt on content grounds (nothing is charged)."""
     return isinstance(exc, el.ElevenLabsError) and "moderat" in exc.detail.lower()
@@ -249,9 +283,22 @@ async def illustrate_book(book_id: int) -> None:
         paintings: list[asyncio.Task] = []
         if first_page:
             page_id, _, chapter_title, text = first_page
-            scene = quick_scene(chapter_title, text, style.get("recurring_elements", ""))
-            _save_page(page_id, scene_prompt=scene)
-            paintings.append(asyncio.create_task(render(page_id, scene, chapter_title)))
+            early = await _take_preview(page_id, style["art_style"], text)
+            if early and enabled:
+                # painted while the reader picked this look: keep it
+                url, generation_id, scene = early
+                _save_page(page_id, image_url=url, image_status="ready", image_generation_id=generation_id,
+                           scene_prompt=scene, video_url=None, video_status="none")
+                if page_id == opening:
+                    _save_page(page_id, video_status="pending")
+                    task = asyncio.create_task(animate_page(page_id))
+                    _video_tasks.add(task)
+                    task.add_done_callback(_video_tasks.discard)
+                    opening_video.append(task)
+            else:
+                scene = quick_scene(chapter_title, text, style.get("recurring_elements", ""))
+                _save_page(page_id, scene_prompt=scene)
+                paintings.append(asyncio.create_task(render(page_id, scene, chapter_title)))
 
         async def run_batch(batch: list[tuple[int, int, str, str]]) -> None:
             chapter_title = batch[0][2]

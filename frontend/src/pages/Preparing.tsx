@@ -2,15 +2,18 @@ import { ArrowLeft } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { api, type Book } from "../lib/api";
+import { useTheme } from "../lib/theme";
 import { clearSetup, pendingSetup } from "../lib/pendingSetup";
 
 /**
- * Shown the moment the reader finishes setup: nothing but a wide Van Gogh loader for WAIT_SECS.
- * Behind it the server paints (the first page first), narrates and composes the music, all at
- * once, and this screen loads the first pictures as they arrive, so the book opens on a painted
- * page. Then it opens the book.
+ * Shown the moment the reader finishes setup: nothing but a wide Van Gogh loader. Behind it the
+ * server paints (the first page first, often already started during the look step), narrates and
+ * composes the music, all at once, and this screen loads the first pictures as they arrive. It
+ * stays for at least WAIT_SECS and until the first page's picture is ready and loaded, so the
+ * book always opens on a painted page (at most MAX_WAIT_SECS, in case painting is stuck).
  */
 const WAIT_SECS = 15;
+const MAX_WAIT_SECS = 90;
 const PRELOAD = 3; // pictures of the first pages to have loaded before the book opens
 
 export default function Preparing() {
@@ -20,6 +23,8 @@ export default function Preparing() {
   const [error, setError] = useState("");
   const [book, setBook] = useState<Book | null>(null);
   const [timeUp, setTimeUp] = useState(false);
+  const [tooLong, setTooLong] = useState(false);
+  const [firstLoaded, setFirstLoaded] = useState(false);
   const loaded = useRef(new Set<string>());
 
   // the setup request started on the last setup step
@@ -47,12 +52,16 @@ export default function Preparing() {
         .then((b) => {
           if (!live) return;
           setBook(b);
-          for (const p of b.pages.slice(0, PRELOAD)) {
+          b.pages.slice(0, PRELOAD).forEach((p, i) => {
             if (p.image_status === "ready" && p.image_url && !loaded.current.has(p.image_url)) {
               loaded.current.add(p.image_url);
-              new Image().src = p.image_url;
+              const img = new Image();
+              if (i === 0) img.onload = img.onerror = () => live && setFirstLoaded(true);
+              img.src = p.image_url;
             }
-          }
+            // a first page that could not be painted opens as it is, rather than keeping the reader waiting
+            if (i === 0 && p.image_status !== "pending" && p.image_status !== "ready") setFirstLoaded(true);
+          });
           timer = setTimeout(poll, 1500);
         })
         .catch(() => live && (timer = setTimeout(poll, 3000)));
@@ -65,31 +74,38 @@ export default function Preparing() {
 
   useEffect(() => {
     const t = setTimeout(() => setTimeUp(true), WAIT_SECS * 1000);
-    return () => clearTimeout(t);
+    const cap = setTimeout(() => setTooLong(true), MAX_WAIT_SECS * 1000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(cap);
+    };
   }, []);
 
-  // open the book when the wait is over (and the book exists)
+  // open the book once the wait is over and its first picture is in (the brush finishes first)
+  const ready = timeUp && setupDone && !error && (firstLoaded || tooLong);
   useEffect(() => {
-    if (timeUp && setupDone && !error) navigate(`/book/${id}`, { replace: true });
-  }, [timeUp, setupDone, error, id, navigate]);
+    if (!ready) return;
+    const t = setTimeout(() => navigate(`/book/${id}`, { replace: true }), 700);
+    return () => clearTimeout(t);
+  }, [ready, id, navigate]);
 
   // arriving here without a setup (a reload, an old link) on a book still in draft: back to setup
   if (book?.status === "draft" && !pendingSetup(id)) return <Navigate to={`/book/${id}/setup`} replace />;
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-8 bg-[#050b1f] px-4">
+    <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-8 bg-canvas px-4">
       {error ? (
-        <div className="max-w-md text-center text-[#f0e8d2]">
+        <div className="max-w-md text-center text-ink">
           <p className="text-lg font-semibold">The book could not be made</p>
-          <p className="mt-2 text-sm text-[#f0e8d2]/70">{error}</p>
+          <p className="mt-2 text-sm text-muted">{error}</p>
           <Link to={`/book/${id}/setup`} className="btn-primary mt-6 inline-flex">
             <ArrowLeft size={15} /> Back to setup
           </Link>
         </div>
       ) : (
         <>
-          <VanGoghLoader seconds={WAIT_SECS} />
-          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#f0e8d2]/60" aria-live="polite">
+          <VanGoghLoader seconds={WAIT_SECS} done={ready} />
+          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-muted" aria-live="polite">
             Painting your book
           </p>
         </>
@@ -119,22 +135,46 @@ function wave(y: number, amp: number, len: number, phase: number, x0 = -40, x1 =
   return d;
 }
 
-const ROWS: { y: number; amp: number; len: number; color: string; width: number; flow: number; opacity: number }[] = [
-  { y: 34, amp: 10, len: 150, color: "#6fa8dc", width: 5, flow: 3.6, opacity: 0.55 },
-  { y: 58, amp: 14, len: 190, color: "#2f63c4", width: 9, flow: 4.4, opacity: 0.9 },
-  { y: 86, amp: 12, len: 170, color: "#f0e8d2", width: 3, flow: 3.0, opacity: 0.35 },
-  { y: 110, amp: 16, len: 210, color: "#1d4596", width: 10, flow: 5.0, opacity: 0.95 },
-  { y: 138, amp: 11, len: 160, color: "#6fa8dc", width: 4, flow: 3.3, opacity: 0.5 },
-  { y: 162, amp: 13, len: 200, color: "#2f63c4", width: 8, flow: 4.8, opacity: 0.8 },
+const ROWS: { y: number; amp: number; len: number; width: number; flow: number }[] = [
+  { y: 34, amp: 10, len: 150, width: 5, flow: 3.6 },
+  { y: 58, amp: 14, len: 190, width: 9, flow: 4.4 },
+  { y: 86, amp: 12, len: 170, width: 3, flow: 3.0 },
+  { y: 110, amp: 16, len: 210, width: 10, flow: 5.0 },
+  { y: 138, amp: 11, len: 160, width: 4, flow: 3.3 },
+  { y: 162, amp: 13, len: 200, width: 8, flow: 4.8 },
 ];
+
+/** Night: The Starry Night. Day: a bright Provence sky with a swirling sun. */
+const PALETTES = {
+  dark: {
+    sky: ["#0d1c4d", "#0a1330"],
+    rows: [["#6fa8dc", 0.55], ["#2f63c4", 0.9], ["#f0e8d2", 0.35], ["#1d4596", 0.95], ["#6fa8dc", 0.5], ["#2f63c4", 0.8]],
+    swirl: ["#f0e8d2", 0.55, "#6fa8dc", 0.8],
+    star: ["#f8dc6b", "#f4c430", 1],
+    track: ["#f0e8d2", 0.12],
+    brush: "#f4c430",
+  },
+  light: {
+    sky: ["#7fb6e3", "#cfe5f3"],
+    rows: [["#ffffff", 0.75], ["#3f7fc6", 0.85], ["#fff6d8", 0.8], ["#2a62ad", 0.7], ["#ffffff", 0.7], ["#5a97d4", 0.85]],
+    swirl: ["#fffaf0", 0.9, "#2f63c4", 0.55],
+    star: ["#fff3b0", "#f4c430", 0.7],
+    track: ["#14214a", 0.12],
+    brush: "#d0950f",
+  },
+} as const;
 
 const STARS = [
   { x: 150, y: 46, r: 5 }, { x: 330, y: 150, r: 4 }, { x: 520, y: 40, r: 6 },
   { x: 700, y: 128, r: 4 }, { x: 880, y: 52, r: 5 }, { x: 1010, y: 150, r: 3.5 },
 ];
 
-function VanGoghLoader({ seconds }: { seconds: number }) {
+function VanGoghLoader({ seconds, done }: { seconds: number; done: boolean }) {
   const swirls = useMemo(() => [spiral(420, 96, 3.2, 13), spiral(760, 92, 2.6, 11)], []);
+  const sunSwirl = useMemo(() => spiral(1110, 62, 2.2, 14), []);
+  const { theme } = useTheme();
+  const day = theme === "light";
+  const c = PALETTES[day ? "light" : "dark"];
   return (
     <svg
       viewBox="0 0 1200 230"
@@ -146,8 +186,8 @@ function VanGoghLoader({ seconds }: { seconds: number }) {
     >
       <defs>
         <linearGradient id="vg-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#0d1c4d" />
-          <stop offset="1" stopColor="#0a1330" />
+          <stop offset="0" stopColor={c.sky[0]} />
+          <stop offset="1" stopColor={c.sky[1]} />
         </linearGradient>
         <radialGradient id="vg-glow">
           <stop offset="0" stopColor="#f4c430" stopOpacity="0.55" />
@@ -171,8 +211,8 @@ function VanGoghLoader({ seconds }: { seconds: number }) {
             key={i}
             d={wave(r.y, r.amp, r.len, i % 2)}
             fill="none"
-            stroke={r.color}
-            strokeOpacity={r.opacity}
+            stroke={c.rows[i][0]}
+            strokeOpacity={c.rows[i][1]}
             strokeWidth={r.width}
             strokeLinecap="round"
             className="vg-flow"
@@ -182,33 +222,47 @@ function VanGoghLoader({ seconds }: { seconds: number }) {
         {/* the two great swirls */}
         {swirls.map((d, i) => (
           <g key={i} className="vg-spin" style={{ ["--spin" as string]: `${i ? 18 : 13}s`, animationDirection: i ? "reverse" : "normal" }}>
-            <path d={d} fill="none" stroke="#f0e8d2" strokeOpacity="0.55" strokeWidth="4" strokeLinecap="round" />
-            <path d={d} fill="none" stroke="#6fa8dc" strokeOpacity="0.8" strokeWidth="2" strokeLinecap="round" transform="translate(3 2)" />
+            <path d={d} fill="none" stroke={c.swirl[0]} strokeOpacity={c.swirl[1]} strokeWidth="4" strokeLinecap="round" />
+            <path d={d} fill="none" stroke={c.swirl[2]} strokeOpacity={c.swirl[3]} strokeWidth="2" strokeLinecap="round" transform="translate(3 2)" />
           </g>
         ))}
         {/* stars, each with its halo */}
         {STARS.map((s, i) => (
-          <g key={i} className="animate-twinkle" style={{ animationDelay: `${i * 0.45}s`, transformBox: "fill-box", transformOrigin: "center" }}>
+          <g key={i} className="animate-twinkle" opacity={c.star[2]} style={{ animationDelay: `${i * 0.45}s`, transformBox: "fill-box", transformOrigin: "center" }}>
             <circle cx={s.x} cy={s.y} r={s.r * 4} fill="url(#vg-glow)" />
-            <circle cx={s.x} cy={s.y} r={s.r * 2.2} fill="none" stroke="#f4c430" strokeOpacity="0.5" strokeWidth="1.5" />
-            <circle cx={s.x} cy={s.y} r={s.r} fill="#f8dc6b" />
+            <circle cx={s.x} cy={s.y} r={s.r * 2.2} fill="none" stroke={c.star[1]} strokeOpacity="0.5" strokeWidth="1.5" />
+            <circle cx={s.x} cy={s.y} r={s.r} fill={c.star[0]} />
           </g>
         ))}
-        {/* the crescent moon */}
-        <circle cx="1110" cy="62" r="70" fill="url(#vg-glow)" />
-        <circle cx="1110" cy="62" r="30" fill="#f4c430" mask="url(#vg-crescent)" />
+        {day ? (
+          <>
+            {/* the sun, with a swirl turning around it */}
+            <circle cx="1110" cy="62" r="80" fill="url(#vg-glow)" />
+            <g className="vg-spin" style={{ ["--spin" as string]: "16s" }}>
+              <path d={sunSwirl} fill="none" stroke="#f4c430" strokeOpacity="0.75" strokeWidth="4" strokeLinecap="round" />
+            </g>
+            <circle cx="1110" cy="62" r="24" fill="#f4c430" />
+            <circle cx="1110" cy="62" r="24" fill="none" stroke="#fff6d8" strokeOpacity="0.8" strokeWidth="3" />
+          </>
+        ) : (
+          <>
+            {/* the crescent moon */}
+            <circle cx="1110" cy="62" r="70" fill="url(#vg-glow)" />
+            <circle cx="1110" cy="62" r="30" fill="#f4c430" mask="url(#vg-crescent)" />
+          </>
+        )}
       </g>
 
       {/* the progress: one yellow brush stroke, painted across as the book is made */}
-      <path d={wave(214, 7, 145, 0, 24, 1176)} fill="none" stroke="#f0e8d2" strokeOpacity="0.12" strokeWidth="10" strokeLinecap="round" />
+      <path d={wave(214, 7, 145, 0, 24, 1176)} fill="none" stroke={c.track[0]} strokeOpacity={c.track[1]} strokeWidth="10" strokeLinecap="round" />
       <path
         d={wave(214, 7, 145, 0, 24, 1176)}
         pathLength={1}
         fill="none"
-        stroke="#f4c430"
+        stroke={c.brush}
         strokeWidth="10"
         strokeLinecap="round"
-        className="vg-brush"
+        className={`vg-brush ${done ? "done" : ""}`}
         style={{ ["--paint" as string]: `${seconds}s` }}
       />
     </svg>

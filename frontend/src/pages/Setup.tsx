@@ -86,6 +86,16 @@ export default function Setup() {
     return n;
   }, [pages, skipped, fold]);
 
+  // While the reader looks at the looks, the server paints their first page in the one picked
+  // (each look once), so the book's first picture is ready, or nearly, by the time setup is done.
+  // A short pause first, so clicking through the looks does not start a painting for each.
+  const firstKept = pages.find((p) => !skipped.has(p.index))?.index;
+  useEffect(() => {
+    if (step !== 1 || firstKept === undefined || !looks?.presets.some((l) => l.id === look)) return;
+    const t = setTimeout(() => api.post(`/books/${id}/preview`, { look, page: firstKept }).catch(() => {}), 700);
+    return () => clearTimeout(t);
+  }, [step, look, firstKept, looks, id]);
+
   if (book && book.status !== "draft") return <Navigate to={`/book/${id}`} replace />;
   if (error) return <p className="p-10 text-center text-sm text-ember">{error}</p>;
 

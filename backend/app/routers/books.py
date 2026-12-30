@@ -18,6 +18,7 @@ from ..models import Book, Page, User, Voice
 from ..services import llm
 from ..services import elevenlabs as el
 from ..services import exports
+from ..services import illustrator
 from ..services.illustrator import animate_page, illustrate_book, regenerate_page
 from ..services.parser import SUPPORTED, paginate, parse_document
 
@@ -180,6 +181,25 @@ async def looks(book_id: int, user: User = Depends(get_current_user), db: Sessio
         _designs[book_id] = task
         task.add_done_callback(lambda _: _designs.pop(book_id, None))
     return {"presets": PRESETS}
+
+
+class PreviewIn(BaseModel):
+    look: str  # a preset id
+    page: int  # the index of the first page the reader is keeping
+
+
+@router.post("/{book_id}/preview")
+async def preview_first_page(book_id: int, body: PreviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Start painting the first page in a look the reader is looking at, so its picture is ready by
+    the time setup is done. Returns at once; each look is painted at most once per page."""
+    book = _own_book(db, user, book_id)
+    if book.status != "draft" or body.look not in LOOKS:
+        return {"started": False}
+    page = next((p for p in book.pages if p.index == body.page), None)
+    if page is None:
+        return {"started": False}
+    illustrator.start_preview(page.id, page.chapter_title, page.text, book.recurring_elements or "", LOOKS[body.look]["art_style"])
+    return {"started": True}
 
 
 class SetupIn(BaseModel):
