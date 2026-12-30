@@ -6,7 +6,6 @@ import { PageArt } from "../components/PageArt";
 import { PageLayout, freeSide } from "../components/PageLayout";
 import { PageTurner } from "../components/PageTurner";
 import { ShareMenu } from "../components/ShareMenu";
-import { SignInDialog } from "../components/SignIn";
 import { MusicBar, useBookMusic } from "../components/BookMusic";
 import { DownloadMenu } from "../components/DownloadMenu";
 import { ContentsPanel, NarrationPanel, TextPanel, type Sleep } from "../components/ReaderPanels";
@@ -284,15 +283,6 @@ function ReaderView({ shared = false, featured }: Props) {
     return () => clearInterval(t);
   }, [sleep, stop]);
 
-  // ---------------------------------------------------------------- sign-up prompt for visitors
-  // Someone signed out, reading a Library book or a shared link, is asked to make an account once the narrator
-  // finishes the first page (or they turn a page by hand, whichever comes first). Narration and music pause; closing
-  // the prompt carries on with the next page. Once per book opened. Signing up keeps their place (saved per book).
-  const [gate, setGate] = useState<{ resumeAt: number | null } | null>(null);
-  const asked = useRef(false);
-  const mayAsk = useRef(false);
-  mayAsk.current = !user && readOnly && !!book;
-
   // ---------------------------------------------------------------- end of a page
   useEffect(() => {
     const el = audio.current;
@@ -304,14 +294,6 @@ function ReaderView({ shared = false, featured }: Props) {
       if (sleepRef.current === "chapter" && (next >= pages.length || pages[next].chapter_index !== pages[cur].chapter_index)) {
         setSleep("off");
         return stop();
-      }
-      if (mayAsk.current && !asked.current) {
-        asked.current = true;
-        stop();
-        const more = next < pages.length;
-        if (more && p.autoTurn) setIndex(next); // turn to the next page behind the prompt
-        setGate({ resumeAt: more ? next : null });
-        return;
       }
       if (next >= pages.length) {
         stop();
@@ -377,24 +359,6 @@ function ReaderView({ shared = false, featured }: Props) {
       return;
     }
     playFrom(safeIndex);
-  };
-
-  // a page turn by hand also opens the sign-up prompt (see "sign-up prompt for visitors" above)
-  const lastIndex = useRef<number | null>(null);
-  useEffect(() => {
-    if (!book) return; // the saved position arriving with the book is not a page turn
-    const prev = lastIndex.current;
-    lastIndex.current = safeIndex;
-    if (prev === null || safeIndex <= prev || !mayAsk.current || asked.current) return;
-    asked.current = true;
-    const resume = playing;
-    stop();
-    setGate({ resumeAt: resume ? safeIndex : null });
-  }, [safeIndex, book]);
-  const closeGate = () => {
-    const at = gate?.resumeAt;
-    setGate(null);
-    if (at != null) playFrom(at);
   };
 
   // speed or tone changed: apply it to the page being read
@@ -672,14 +636,6 @@ function ReaderView({ shared = false, featured }: Props) {
 
   return (
     <div ref={root} style={{ "--backdrop": prefs.backdrop } as CSSProperties} className={`mx-auto px-4 ${full && idle && playing ? "cursor-none" : ""} ${full ? "flex h-screen max-w-none flex-col justify-center gap-4 overflow-auto bg-canvas px-10 py-6" : "max-w-[1440px] pb-16 pt-6"}`}>
-      {gate && (
-        <SignInDialog
-          start="signup"
-          intro="Enjoying it? Make a free account to keep reading, and turn your own documents into books like this one."
-          onClose={closeGate}
-          onSignedIn={() => setGate(null)}
-        />
-      )}
       {/* title bar */}
       {!full && (
         <div className="glass rise relative z-30 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-minimal p-2 shadow-depth sm:flex-nowrap sm:gap-3">
