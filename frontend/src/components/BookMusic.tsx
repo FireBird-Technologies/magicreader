@@ -2,7 +2,9 @@ import { Check, ChevronDown, Music, Volume1, Volume2, VolumeX } from "lucide-rea
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
-const PREF = "magicreader_music";
+// Music on or off. Remembered per book only for the reader's own books (rememberOff): on the landing
+// page and the Library, turning it off lasts while the book is open, and it plays again next time.
+const PREF = (key: string) => `magicreader_music_${key}`;
 const VOLUME = "magicreader_music_volume";
 const TRACK = (key: string) => `magicreader_music_track_${key}`;
 
@@ -27,8 +29,11 @@ export const MUSIC_TRACKS: MusicTrack[] = [
  * Once the narration has been played, the music follows it: it plays while the
  * narrator reads and fades out and pauses when the narration is paused or stopped.
  */
-export function useBookMusic(bookUrl: string | null | undefined, narrating: boolean, key = "default", bookPending = false, autoplay = false) {
-  const [on, setOn] = useState(() => localStorage.getItem(PREF) !== "off");
+export function useBookMusic(bookUrl: string | null | undefined, narrating: boolean, key = "default", bookPending = false, autoplay = false, rememberOff = false) {
+  const saved = () => !rememberOff || localStorage.getItem(PREF(key)) !== "off";
+  const [on, setOn] = useState(saved);
+  // another book: its own setting
+  useEffect(() => setOn(saved()), [key]); // only when the book changes
   const [volume, setVolumeState] = useState(() => {
     const v = Number(localStorage.getItem(VOLUME));
     return localStorage.getItem(VOLUME) !== null && v >= 0 && v <= 1 ? v : MUSIC_LEVEL;
@@ -119,7 +124,7 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
   const toggle = () => {
     setStarted(true);
     setOn((v) => {
-      localStorage.setItem(PREF, v ? "off" : "on");
+      if (rememberOff) localStorage.setItem(PREF(key), v ? "off" : "on");
       return !v;
     });
   };
@@ -132,7 +137,7 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
     setStarted(true);
     if (!on) {
       setOn(true);
-      localStorage.setItem(PREF, "on");
+      if (rememberOff) localStorage.setItem(PREF(key), "on");
     }
     localStorage.setItem(TRACK(key), id);
     setTrackState(id);
