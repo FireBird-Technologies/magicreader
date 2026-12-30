@@ -34,7 +34,6 @@ import httpx
 
 from ..config import settings
 from ..db import SessionLocal
-from ..auth import has_paid_plan
 from ..models import Book, Page, User
 from . import elevenlabs as el
 from . import storage
@@ -248,8 +247,8 @@ async def illustrate_book(book_id: int) -> None:
         chapter_titles = list(book.chapters or [])
         pages = [(p.id, p.chapter_index, p.chapter_title, p.text) for p in book.pages]
         owner = db.get(User, book.user_id)
-        # Some pages become moving paintings at random (paid plan, ElevenLabs configured).
-        video_share = settings.video_page_share if owner and has_paid_plan(owner) and settings.elevenlabs_api_key else 0.0
+        # Some pages become moving paintings at random, on every plan (ElevenLabs configured).
+        video_share = settings.video_page_share if owner and settings.elevenlabs_api_key else 0.0
         # The opening scene always moves, on every plan: it is the book's first impression.
         opening = min(book.pages, key=lambda p: p.index).id if book.pages and settings.elevenlabs_api_key else None
 

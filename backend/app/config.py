@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     elevenlabs_video_model: str = "veo-3.1-fast-generate-001"
     video_duration_secs: int = 4  # Veo allows 4, 6 or 8
     # Share of pages (0 to 1) that randomly become moving paintings once their
-    # illustration is ready, on the paid plan. Each one is a video generation. 0 turns it off.
+    # illustration is ready, on every plan. Each one is a video generation. 0 turns it off.
     video_page_share: float = 0.25
     # Each book gets an instrumental theme (Eleven Music) that loops under the narration.
     book_music: bool = True
