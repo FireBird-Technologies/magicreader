@@ -1,18 +1,15 @@
 import { ArrowDown } from "lucide-react";
-import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { FeedbackButton } from "../components/Feedback";
-import { SignInButton, SignInDialog } from "../components/SignIn";
+import { SignInButton } from "../components/SignIn";
 import { Logo } from "../components/Shell";
 import { StarryScene } from "../components/StarryScene";
 import { ThemeSwitch } from "../components/ThemeSwitch";
+import { HeroBooks } from "../components/HeroBook";
 import { HowItWorksBook } from "../components/HowItWorksBook";
-import { ShowcaseBook } from "../components/ShowcaseBook";
 import { Tilt } from "../components/Tilt";
 import { IconTile, QuillIcon, SunflowerIcon, VoiceSwirlIcon } from "../components/VGIcons";
-import { Volume, type VolumeBook } from "../components/Volume";
 import { NarratorCard, useCast } from "../components/NarratorCard";
-import { FEATURED } from "../featured";
 import { useAuth } from "../lib/auth";
 
 const features = [
@@ -36,24 +33,11 @@ const features = [
   },
 ];
 
-// The shelf is the public Library: real books made with the app's own pipeline.
-const shelf: (VolumeBook & { slug: string })[] = FEATURED.map((b) => ({
-  slug: b.slug,
-  title: b.title,
-  cover_url: b.cover,
-  chapters: [...new Set(b.pages.map((p) => p.chapter))],
-  page_count: b.pages.length,
-  palette: [],
-  illustrated: b.pages.length,
-  status: "ready" as const,
-}));
 
 export default function Login() {
   const cast = useCast();
   const { user, loading } = useAuth();
 
-  const navigate = useNavigate();
-  const [libraryGate, setLibraryGate] = useState(false);
   if (!loading && user) return <Navigate to="/library" replace />;
 
   const signIn = <SignInButton />;
@@ -61,7 +45,7 @@ export default function Login() {
   return (
     <div className="relative">
       {/* ------------------------------------------------ hero: the painting */}
-      <section className="relative isolate flex h-[max(42rem,100svh)] flex-col overflow-hidden">
+      <section className="relative isolate flex min-h-[max(42rem,100svh)] flex-col overflow-hidden">
         <StarryScene variant="hero" />
         <header className="relative z-10 mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4">
           <Logo />
@@ -71,26 +55,28 @@ export default function Login() {
           </div>
         </header>
 
-        <div className="relative z-10 mx-auto flex max-w-3xl flex-1 flex-col items-center justify-center px-4 pb-24 text-center">
+        <HeroBooks>
+        <div className="relative flex flex-col items-center text-center lg:items-start lg:text-left">
           {/* soft halo behind the words so they read over the swirls */}
           <div className="absolute inset-x-0 top-1/2 -z-10 h-[70%] -translate-y-1/2 bg-[radial-gradient(closest-side,rgb(var(--canvas)/0.75),transparent)] blur-2xl" />
           <span className="eyebrow rise rounded-full border border-line/20 bg-canvas/40 px-3 py-1 backdrop-blur-[2px]" style={{ ["--d" as string]: "100ms" }}>
             An illustrated reading room
           </span>
-          <h1 className="rise mt-7 text-5xl font-semibold leading-[0.95] tracking-[-0.04em] sm:text-7xl" style={{ ["--d" as string]: "220ms" }}>
+          <h1 className="rise mt-7 text-5xl font-semibold leading-[0.95] tracking-[-0.04em] sm:text-7xl lg:text-[3.6rem] xl:text-[4.1rem]" style={{ ["--d" as string]: "220ms" }}>
             Every page, painted.
             <br />
             <span className="bg-gradient-to-r from-[#0f2a66] via-cobalt to-[#3f7cc8] bg-clip-text text-transparent dark:from-sun dark:via-[#f8e27a] dark:to-sky">Every word, spoken.</span>
           </h1>
-          <p className="rise mx-auto mt-6 max-w-xl text-lg text-ink/80" style={{ ["--d" as string]: "340ms" }}>
+          <p className="rise mx-auto mt-6 max-w-xl text-lg text-ink/80 lg:mx-0" style={{ ["--d" as string]: "340ms" }}>
             Upload a document and watch it come to life as magic.
           </p>
           <div className="rise mt-10" style={{ ["--d" as string]: "460ms" }}>
             {signIn}
           </div>
         </div>
+        </HeroBooks>
 
-        <a href="#sample" className="eyebrow absolute bottom-28 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 text-ink/70 hover:text-ink">
+        <a href="#narrators" className="eyebrow absolute bottom-28 left-1/2 z-0 hidden lg:flex -translate-x-1/2 items-center gap-2 text-ink/70 hover:text-ink">
           <ArrowDown size={12} className="animate-bounce" /> Scroll
         </a>
       </section>
@@ -118,50 +104,14 @@ export default function Login() {
       </section>
 
 
-      {/* ------------------------------------------------ showcase: an illustrated book, open */}
-      <section id="sample" className="relative z-10 mx-auto mt-32 max-w-6xl px-4">
-        <div className="rise text-center">
-          <span className="eyebrow">From the shelf</span>
-          <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Books that paint themselves</h2>
-          <p className="mx-auto mt-4 max-w-lg text-muted">A real sample, made by Magicreader: every page illustrated in one hand, read aloud by the narrator. Press listen.</p>
-        </div>
-
-        <div className="rise mt-14" style={{ ["--d" as string]: "120ms" }}>
-          <ShowcaseBook />
-        </div>
-
-        {/* the shelf */}
-        <div className="mt-28 grid grid-cols-2 gap-x-8 gap-y-12 sm:grid-cols-4">
-          {shelf.map((b, i) => (
-            <Link key={b.slug} to={`/explore/${b.slug}`} className="rise block" style={{ ["--d" as string]: `${i * 90}ms` }}>
-              <Tilt max={10} className="group">
-                <Volume book={b} />
-              </Tilt>
-            </Link>
-          ))}
-        </div>
-        <div className="mt-10 text-center">
-          {/* sign in first, then on to the Library */}
-          <button type="button" className="btn-outline" onClick={() => setLibraryGate(true)}>Browse the Library</button>
-          {libraryGate && (
-            <SignInDialog
-              start="signup"
-              intro="Make a free account to open the Library and make books of your own."
-              onClose={() => setLibraryGate(false)}
-              onSignedIn={() => navigate("/explore", { replace: true })}
-            />
-          )}
-        </div>
-      </section>
-
       {/* ------------------------------------------------ the cast */}
-      <section className="relative z-10 mx-auto mt-32 max-w-6xl px-4">
+      <section id="narrators" className="relative z-10 mx-auto mt-32 max-w-6xl px-4">
         <div className="rise text-center">
           <span className="eyebrow">The cast</span>
           <h2 className="mt-4 text-4xl font-semibold tracking-[-0.03em] sm:text-5xl">Meet the narrators</h2>
-          <p className="mx-auto mt-4 max-w-lg text-muted">Four house voices, each with a story of their own. Press play to hear them, or design your own.</p>
+          <p className="mx-auto mt-4 max-w-lg text-muted">Our house voices, each with a story of their own. Press play to hear them, or design your own.</p>
         </div>
-        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {cast.map((v, i) => (
             <div key={v.voice_id} className="rise" style={{ ["--d" as string]: `${i * 90}ms` }}>
               <NarratorCard voice={v} />

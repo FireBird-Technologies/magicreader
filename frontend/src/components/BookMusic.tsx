@@ -110,6 +110,12 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
     };
   }, [playing, url]);
 
+  /** Start the music now, inside a click, so the browser lets it play (it swells in from silence). */
+  const start = () => {
+    setStarted(true);
+    const a = el.current;
+    if (a && on) a.play().catch(() => {});
+  };
   const toggle = () => {
     setStarted(true);
     setOn((v) => {
@@ -133,6 +139,7 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
   };
 
   return {
+    start,
     available: !!url || bookPending,
     on: playing && !!url,
     enabled: on,
