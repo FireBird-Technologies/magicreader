@@ -5,9 +5,10 @@
 2. The opening page is painted at once from a short prompt made from its own text, with
    no LLM call, so the first picture is ready within seconds, before the reader opens
    the book.
-3. The other pages are batched (per chapter, at most BATCH pages) and every batch asks
-   the LLM for its scene prompts at the same time, with short inputs. Batches are queued
-   in reading order, so the first pages finish first.
+3. The book is painted in waves of WAVE pages in reading order: pages 1 to 5, then 6 to 10,
+   and so on, each wave starting when the one before it is painted, so the pages the reader
+   meets first are always finished first. Scene prompts (the slow LLM step, one short call
+   per chapter in a wave) are written several waves ahead, so a long book is not slowed down.
 4. Each prompt goes straight to the image model (ElevenLabs "Nano Banana 2" or
    fal.ai FLUX schnell, both about a second or two), and each page is saved the
    moment its image is ready, so illustrations appear page by page while the user
@@ -38,7 +39,7 @@ from . import llm
 
 log = logging.getLogger(__name__)
 
-BATCH = 4  # small batches: each scene call reads and writes less, so it answers sooner
+WAVE = 5  # pages painted together, in reading order; the first wave includes the opening page
 LLM_CONCURRENCY = 8
 IMAGE_CONCURRENCY = 8
 CHAPTER_CONTEXT = 1500  # characters of the chapter digest each scene call gets
@@ -247,13 +248,12 @@ async def illustrate_book(book_id: int) -> None:
     first_page = next((p for p in pages if p[0] == opening), pages[0] if pages else None)
     rest = [p for p in pages if p is not first_page]
 
-    batches: list[list[tuple[int, int, str, str]]] = []
-    for page in rest:
-        if batches and batches[-1][-1][1] == page[1] and len(batches[-1]) < BATCH:
-            batches[-1].append(page)
-        else:
-            batches.append([page])
-
+    # waves of pages in reading order; the opening page, painted on its own, belongs to the first
+    waves: list[list[tuple[int, int, str, str]]] = []
+    size, i = (WAVE - 1 if first_page else WAVE), 0
+    while i < len(rest):
+        waves.append(rest[i:i + size])
+        i, size = i + size, WAVE
     llm_gate = asyncio.Semaphore(LLM_CONCURRENCY)
     image_gate = asyncio.Semaphore(IMAGE_CONCURRENCY)
     enabled = images_enabled()
@@ -300,32 +300,48 @@ async def illustrate_book(book_id: int) -> None:
                 _save_page(page_id, scene_prompt=scene)
                 paintings.append(asyncio.create_task(render(page_id, scene, chapter_title)))
 
-        async def run_batch(batch: list[tuple[int, int, str, str]]) -> None:
-            chapter_title = batch[0][2]
-            async with llm_gate:
-                try:
-                    scenes = await asyncio.to_thread(
-                        llm.write_scenes,
-                        style["art_style"],
-                        style.get("recurring_elements", ""),
-                        chapter_title,
-                        [text for _, _, _, text in batch],
-                        style.get("story", ""),
-                        chapter_text.get(chapter_title, ""),
-                    )
-                except Exception:
-                    log.exception("scene writing failed for book %s", book_id)
-                    scenes = []
-            # Never leave a page without a prompt, or it would show as pending forever.
-            scenes = list(scenes)[: len(batch)]
-            scenes += [f"{chapter_title}: {text[:220]}" for _, _, _, text in batch[len(scenes):]]
-            for (page_id, *_), scene in zip(batch, scenes):
-                _save_page(page_id, scene_prompt=scene)
-            # painting starts the moment this batch's scenes are written
-            paintings.extend(asyncio.create_task(render(pid, scene, chapter_title)) for (pid, *_), scene in zip(batch, scenes))
+        async def write_wave(wave: list[tuple[int, int, str, str]]) -> list[tuple[int, str, str]]:
+            """Scene prompts for one wave: one short LLM call per chapter in it, at the same time."""
+            runs: list[list[tuple[int, int, str, str]]] = []
+            for page in wave:
+                if runs and runs[-1][-1][1] == page[1]:
+                    runs[-1].append(page)
+                else:
+                    runs.append([page])
 
-        # every batch at once (the gates keep reading order: the first batches get the first turns)
-        await asyncio.gather(*(run_batch(b) for b in batches))
+            async def one(run: list[tuple[int, int, str, str]]) -> list[tuple[int, str, str]]:
+                chapter_title = run[0][2]
+                async with llm_gate:
+                    try:
+                        scenes = await asyncio.to_thread(
+                            llm.write_scenes,
+                            style["art_style"],
+                            style.get("recurring_elements", ""),
+                            chapter_title,
+                            [text for _, _, _, text in run],
+                            style.get("story", ""),
+                            chapter_text.get(chapter_title, ""),
+                        )
+                    except Exception:
+                        log.exception("scene writing failed for book %s", book_id)
+                        scenes = []
+                # Never leave a page without a prompt, or it would show as pending forever.
+                scenes = list(scenes)[: len(run)]
+                scenes += [f"{chapter_title}: {text[:220]}" for _, _, _, text in run[len(scenes):]]
+                for (page_id, *_), scene in zip(run, scenes):
+                    _save_page(page_id, scene_prompt=scene)
+                return [(page_id, scene, chapter_title) for (page_id, *_), scene in zip(run, scenes)]
+
+            return [pair for part in await asyncio.gather(*(one(r) for r in runs)) for pair in part]
+
+        # every wave's prompts are asked for now (the LLM gate serves them in reading order, so they
+        # run ahead of the painting); the waves are then painted one after another
+        prompts = [asyncio.create_task(write_wave(w)) for w in waves]
+        for number, prompt_task in enumerate(prompts):
+            wave_paintings = [asyncio.create_task(render(pid, scene, chapter)) for pid, scene, chapter in await prompt_task]
+            if number == 0:
+                wave_paintings += paintings  # the opening page belongs to the first wave
+            await asyncio.gather(*wave_paintings)
         await asyncio.gather(*paintings)
     # the book opens on its moving scene, so it is ready once that is made (or has failed)
     await asyncio.gather(*opening_video, return_exceptions=True)
