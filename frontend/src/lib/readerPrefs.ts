@@ -90,3 +90,6 @@ export const FONT: Record<ReaderPrefs["font"], string> = {
   sans: "",
   serif: "font-serif",
 };
+
+/** The narrator speeds on offer, slowest first. */
+export const SPEEDS = [0.75, 0.9, 1, 1.15, 1.3, 1.5];

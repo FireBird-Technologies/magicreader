@@ -6,6 +6,7 @@ import type { ReaderPrefs } from "../lib/readerPrefs";
 import { MUSIC_TRACKS, type BookMusicState } from "./BookMusic";
 import { useVoicePreview } from "./NarratorCard";
 import { VoiceSwirlIcon } from "./VGIcons";
+import { SPEEDS } from "../lib/readerPrefs";
 
 // ------------------------------------------------------------------ small parts
 
@@ -132,7 +133,6 @@ export function ContentsPanel({ book, index, onGo, playing }: { book: Book; inde
 
 // ------------------------------------------------------------------ narration
 
-const SPEEDS = [0.75, 0.9, 1, 1.15, 1.3, 1.5];
 export type Sleep = "off" | "chapter" | 15 | 30;
 
 export function NarrationPanel({

@@ -106,5 +106,5 @@ export default function Preparing() {
       </div>
     );
   }
-  return <VanGoghScreen seconds={WAIT_SECS} done={ready} phrases={PHRASES} />;
+  return <VanGoghScreen seconds={WAIT_SECS} done={ready} phrases={PHRASES} slowStart />;
 }

@@ -1,4 +1,4 @@
-import { BookOpen, LogOut, Mic2, Sparkles, Library } from "lucide-react";
+import { BookOpen, Infinity as InfinityIcon, LogOut, Mic2, Library } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { startCheckout } from "../lib/api";
@@ -67,7 +67,7 @@ export function UpgradeButton({ className = "" }: { className?: string }) {
           }
         }}
       >
-        <Sparkles size={14} /> {busy ? "Opening checkout..." : `Get Unlimited${user?.limits ? ` · $${user.limits.plan_price}` : ""}`}
+        <InfinityIcon size={15} /> {busy ? "Opening checkout..." : `Get Unlimited${user?.limits ? ` · $${user.limits.plan_price}` : ""}`}
       </button>
       {error && <span className="mt-1 text-xs text-ember">{error}</span>}
     </span>

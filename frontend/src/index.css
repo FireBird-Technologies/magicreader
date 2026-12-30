@@ -280,7 +280,7 @@ input[type="range"]::-moz-range-thumb {
 .vg-brush {
   stroke-dasharray: 1;
   stroke-dashoffset: 1;
-  animation: vg-brush var(--paint, 15s) linear forwards;
+  animation: vg-brush var(--paint, 15s) var(--paint-ease, linear) forwards;
 }
 .vg-brush.done {
   animation: vg-brush-finish 0.6s ease-out forwards;

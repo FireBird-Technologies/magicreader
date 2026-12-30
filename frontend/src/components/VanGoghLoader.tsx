@@ -21,7 +21,10 @@ function wave(y: number, amp: number, len: number, x0: number, x1: number): stri
 
 const STROKE = wave(24, 7, 150, 18, 1182);
 
-export function BrushProgress({ seconds, done }: { seconds: number; done: boolean }) {
+// starts slowly and picks up speed: about a third of the stroke in the first half of the wait
+const SLOW_START = "cubic-bezier(0.25, 0.15, 0.65, 0.45)";
+
+export function BrushProgress({ seconds, done, slowStart = false }: { seconds: number; done: boolean; slowStart?: boolean }) {
   const { theme } = useTheme();
   const day = theme === "light";
   return (
@@ -43,7 +46,7 @@ export function BrushProgress({ seconds, done }: { seconds: number; done: boolea
         strokeLinecap="round"
         filter="url(#brush)"
         className={`vg-brush ${done ? "done" : ""}`}
-        style={{ ["--paint" as string]: `${seconds}s` }}
+        style={{ ["--paint" as string]: `${seconds}s`, ["--paint-ease" as string]: slowStart ? SLOW_START : "linear" }}
       />
     </svg>
   );
@@ -52,7 +55,7 @@ export function BrushProgress({ seconds, done }: { seconds: number; done: boolea
 const PHRASE_SECS = 2.8;
 
 /** The loader over the whole screen: the painted sky, the brush stroke, and the changing line. */
-export function VanGoghScreen({ seconds, done, phrases }: { seconds: number; done: boolean; phrases: string[] }) {
+export function VanGoghScreen({ seconds, done, phrases, slowStart = false }: { seconds: number; done: boolean; phrases: string[]; slowStart?: boolean }) {
   const [n, setN] = useState(0);
   useEffect(() => {
     const t = setInterval(() => setN((i) => (i + 1) % phrases.length), PHRASE_SECS * 1000);
@@ -61,7 +64,7 @@ export function VanGoghScreen({ seconds, done, phrases }: { seconds: number; don
   return (
     <div className="fixed inset-0 z-[70] isolate flex flex-col items-center justify-center gap-7 overflow-hidden bg-canvas px-4">
       <StarryScene variant="hero" />
-      <BrushProgress seconds={seconds} done={done} />
+      <BrushProgress seconds={seconds} done={done} slowStart={slowStart} />
       <p
         key={n}
         className="animate-fade-in max-w-[90vw] truncate rounded-full bg-canvas/55 px-5 py-2 font-mono text-[11px] uppercase tracking-[0.22em] text-ink/85 backdrop-blur-md"
