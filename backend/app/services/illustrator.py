@@ -5,11 +5,14 @@
 2. The opening page is painted at once from a short prompt made from its own text, with
    no LLM call, so the first picture is ready within seconds, before the reader opens
    the book.
-3. The book is painted in waves of WAVE pages in reading order: pages 1 to 5, then 6 to 10,
-   and so on, each wave starting when the one before it is painted, so the pages the reader
-   meets first are always finished first. Scene prompts (the slow LLM step, one short call
-   per chapter in a wave) are written several waves ahead, so a long book is not slowed down.
-4. Each prompt goes straight to the image model (ElevenLabs "Nano Banana 2" or
+3. The first WAVE pages also get quick prompts from their own text, so the opening of the
+   book is painted within seconds. The rest are grouped in waves of WAVE pages whose scene
+   prompts (the slow LLM step, one short call per chapter in a wave) are all asked for at
+   once and written in reading order.
+4. Pages are painted in strict reading order, IMAGE_CONCURRENCY at a time: a page starts the
+   moment a slot is free, never held back by a slower page, so the first pages are always
+   finished first and the painting never stalls.
+5. Each prompt goes straight to the image model (ElevenLabs "Nano Banana 2" or
    fal.ai FLUX schnell, both about a second or two), and each page is saved the
    moment its image is ready, so illustrations appear page by page while the user
    is already reading.
@@ -41,7 +44,7 @@ log = logging.getLogger(__name__)
 
 WAVE = 5  # pages painted together, in reading order; the first wave includes the opening page
 LLM_CONCURRENCY = 8
-IMAGE_CONCURRENCY = 8
+IMAGE_CONCURRENCY = 10
 CHAPTER_CONTEXT = 1500  # characters of the chapter digest each scene call gets
 VIDEO_GATE = asyncio.Semaphore(2)  # video jobs are long; keep a couple in flight
 _video_tasks: set[asyncio.Task] = set()  # strong refs so running jobs are not collected
@@ -139,25 +142,64 @@ def _declined(exc: Exception) -> bool:
     return isinstance(exc, el.ElevenLabsError) and "moderat" in exc.detail.lower()
 
 
+def _backup_ready() -> bool:
+    return bool(settings.backup_image_model and settings.llm_api_key)
+
+
+async def _backup_image(client: httpx.AsyncClient, prompt: str, art_style: str) -> str:
+    """Paint with Z.ai's GLM-Image instead. Returns the stored image's URL."""
+    r = await client.post(
+        settings.backup_image_url,
+        headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+        json={"model": settings.backup_image_model, "prompt": _full_prompt(prompt, art_style)[:1000],
+              "size": "1472x1088", "quality": "standard"},
+        timeout=120,
+    )
+    r.raise_for_status()
+    link = r.json()["data"][0]["url"]
+    # the file can take a moment to appear behind its link
+    for attempt in range(5):
+        img = await client.get(link, timeout=60, follow_redirects=True)
+        if img.status_code != 404 or attempt == 4:
+            break
+        await asyncio.sleep(1.5)
+    img.raise_for_status()
+    return _store(IMAGE_DIR, img.content, img.headers.get("content-type", "image/png"))
+
+
 async def _paint(client: httpx.AsyncClient, page_id: int, prompt: str, art_style: str, chapter_title: str) -> None:
-    """Paint one page. A scene the service declines is retried once, told more gently;
-    if that is declined too, the page keeps its painted backdrop (status "moderated")."""
+    """Paint one page. A scene ElevenLabs declines is tried once more there, told more gently,
+    then with Z.ai's GLM-Image; a page ElevenLabs cannot paint for any other reason goes to
+    GLM-Image too. Only if that fails as well does the page keep its painted backdrop
+    (status "moderated" for a declined scene)."""
     try:
         url, generation_id = await _generate_image(client, prompt, art_style)
     except Exception as exc:
         if not _declined(exc):
-            raise
-        log.warning("page %s: scene declined by the image service, trying a gentler version", page_id)
-        gentle = await asyncio.to_thread(llm.gentle_scene, prompt, chapter_title)
-        try:
-            url, generation_id = await _generate_image(client, gentle, art_style)
-        except Exception as again:
-            if not _declined(again):
+            if not _backup_ready():
                 raise
-            log.warning("page %s: gentler scene declined too; keeping the backdrop", page_id)
-            _save_page(page_id, image_status="moderated")
-            return
-        prompt = gentle
+            log.warning("page %s: ElevenLabs could not paint it (%s); painting it with %s", page_id, exc, settings.backup_image_model)
+            url, generation_id = await _backup_image(client, prompt, art_style), None
+        else:
+            log.warning("page %s: scene declined by the image service, trying a gentler version", page_id)
+            gentle = await asyncio.to_thread(llm.gentle_scene, prompt, chapter_title)
+            try:
+                url, generation_id = await _generate_image(client, gentle, art_style)
+            except Exception as again:
+                url = None
+                if _backup_ready():
+                    log.warning("page %s: declined again; painting it with %s", page_id, settings.backup_image_model)
+                    try:
+                        url, generation_id = await _backup_image(client, gentle, art_style), None
+                    except Exception:
+                        log.warning("page %s: %s could not paint it either", page_id, settings.backup_image_model, exc_info=True)
+                if url is None:
+                    if not _declined(again):
+                        raise
+                    log.warning("page %s: gentler scene declined too; keeping the backdrop", page_id)
+                    _save_page(page_id, image_status="moderated")
+                    return
+            prompt = gentle
     # a new picture makes any old animation stale
     _save_page(page_id, image_url=url, image_status="ready", image_generation_id=generation_id,
                scene_prompt=prompt, video_url=None, video_status="none")
@@ -244,16 +286,12 @@ async def illustrate_book(book_id: int) -> None:
         _video_tasks.add(task)
         task.add_done_callback(_video_tasks.discard)
 
-    # the opening page is painted on its own, at once (see quick_scene); the rest go through the LLM
+    # the opening page is painted on its own, at once (see quick_scene, and the preview from setup)
     first_page = next((p for p in pages if p[0] == opening), pages[0] if pages else None)
     rest = [p for p in pages if p is not first_page]
-
-    # waves of pages in reading order; the opening page, painted on its own, belongs to the first
-    waves: list[list[tuple[int, int, str, str]]] = []
-    size, i = (WAVE - 1 if first_page else WAVE), 0
-    while i < len(rest):
-        waves.append(rest[i:i + size])
-        i, size = i + size, WAVE
+    # the next pages of the opening also get quick prompts, so the first WAVE pages are painted in seconds
+    opening_wave, rest = rest[: WAVE - 1], rest[WAVE - 1:]
+    waves = [rest[i:i + WAVE] for i in range(0, len(rest), WAVE)]
     llm_gate = asyncio.Semaphore(LLM_CONCURRENCY)
     image_gate = asyncio.Semaphore(IMAGE_CONCURRENCY)
     enabled = images_enabled()
@@ -334,14 +372,19 @@ async def illustrate_book(book_id: int) -> None:
 
             return [pair for part in await asyncio.gather(*(one(r) for r in runs)) for pair in part]
 
-        # every wave's prompts are asked for now (the LLM gate serves them in reading order, so they
-        # run ahead of the painting); the waves are then painted one after another
+        # the rest of the opening: quick prompts, painted at once
+        for page_id, _, chapter_title, text in opening_wave:
+            scene = quick_scene(chapter_title, text, style.get("recurring_elements", ""))
+            _save_page(page_id, scene_prompt=scene)
+            paintings.append(asyncio.create_task(render(page_id, scene, chapter_title)))
+
+        # every wave's prompts are asked for now (the LLM gate serves them in reading order, ahead of
+        # the painting). Each page is queued for painting as soon as its wave's prompts are back; the
+        # image gate lets them through in that order, IMAGE_CONCURRENCY at a time, with no waiting on
+        # a wave's slowest page.
         prompts = [asyncio.create_task(write_wave(w)) for w in waves]
-        for number, prompt_task in enumerate(prompts):
-            wave_paintings = [asyncio.create_task(render(pid, scene, chapter)) for pid, scene, chapter in await prompt_task]
-            if number == 0:
-                wave_paintings += paintings  # the opening page belongs to the first wave
-            await asyncio.gather(*wave_paintings)
+        for prompt_task in prompts:
+            paintings.extend(asyncio.create_task(render(pid, scene, chapter)) for pid, scene, chapter in await prompt_task)
         await asyncio.gather(*paintings)
     # the book opens on its moving scene, so it is ready once that is made (or has failed)
     await asyncio.gather(*opening_video, return_exceptions=True)

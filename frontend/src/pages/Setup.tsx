@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Info, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Info, Paintbrush } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { NarratorCard, useCast } from "../components/NarratorCard";
@@ -27,14 +27,16 @@ const SUMMARIES = [
 type Summary = (typeof SUMMARIES)[number]["id"];
 
 /** A draft as setup sees it: a few numbers and the opening words of each page, for documents of any size. */
-type Outline = { id: number; title: string; status: Book["status"]; chapters: string[]; pages: OutlinePage[] };
+// ocr: the pictures in a PDF still being read on the server, first pages first (pages are added as they are read)
+type Reading = { status: "running" | "done" | "failed"; done: number; total: number; notes?: UploadNotes };
+type Outline = { id: number; title: string; status: Book["status"]; chapters: string[]; pages: OutlinePage[]; ocr?: Reading | null };
 
 const swatch = (palette: string[]) => `linear-gradient(120deg, ${(palette.length ? palette : ["#0a1a48", "#2552a6", "#f4c430"]).join(", ")})`;
 
 export default function Setup() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const notes = (useLocation().state as { notes?: UploadNotes } | null)?.notes;
+  const uploadNotes = (useLocation().state as { notes?: UploadNotes } | null)?.notes;
   const { user, refresh } = useAuth();
   const cast = useCast();
   const [book, setBook] = useState<Outline | null>(null);
@@ -47,6 +49,8 @@ export default function Setup() {
   const [voices, setVoices] = useState<VoiceLibrary | null>(null);
   const [voice, setVoice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const reading = book?.ocr?.status === "running" ? book.ocr : null;
+  const notes = book?.ocr?.notes ? { ...uploadNotes, ...book.ocr.notes } as UploadNotes : uploadNotes;
   const [summary, setSummary] = useState<Summary>("none");
 
   useEffect(() => {
@@ -55,6 +59,18 @@ export default function Setup() {
     api.get<LookOptions>(`/books/${id}/looks`).then(setLooks).catch(() => {});
     api.get<VoiceLibrary>("/voices").then(setVoices).catch(() => {});
   }, [id]);
+
+  // while the server reads the pictures, fetch the outline again now and then: new pages appear as they are read
+  useEffect(() => {
+    if (!reading) return;
+    const t = setTimeout(() => api.get<Outline>(`/books/${id}/outline`).then(setBook).catch(() => {}), 2500);
+    return () => clearTimeout(t);
+  }, [reading, book, id]);
+  // pages chosen to skip that no longer exist (the pages were rebuilt with more text) are forgotten
+  useEffect(() => {
+    const n = book?.pages.length ?? 0;
+    setSkipped((s) => (Array.from(s).some((i) => i >= n) ? new Set(Array.from(s).filter((i) => i < n)) : s));
+  }, [book?.pages.length]);
 
   useEffect(() => {
     if (!voice && user?.voice?.voice_id) setVoice(user.voice.voice_id);
@@ -175,7 +191,21 @@ export default function Setup() {
             title="Which pages should be in the book?"
             sub="Skip anything you don't want illustrated or read aloud, like a contents page, notes or an index. Click a page to skip it."
           >
-            {notes?.pdf_pages_without_text ? (
+            {reading && (
+              <div className="notice mb-6 !flex-col !items-stretch !gap-0">
+                <p className="flex items-start gap-2">
+                  <Info size={15} className="mt-0.5 shrink-0" />
+                  <span>
+                    Reading the pictures in your PDF: {reading.done} of {reading.total}. The first pages are read first, and new pages
+                    appear here as they are read.
+                  </span>
+                </p>
+                <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-ink/10">
+                  <span className="block h-full rounded-full bg-sun transition-all duration-700" style={{ width: `${Math.round((reading.done / Math.max(reading.total, 1)) * 100)}%` }} />
+                </span>
+              </div>
+            )}
+            {!reading && notes?.pdf_pages_without_text ? (
               <p className="notice mb-6 flex items-start gap-2">
                 <Info size={15} className="mt-0.5 shrink-0" />
                 <span>
@@ -333,8 +363,9 @@ export default function Setup() {
               Next: {STEPS[step + 1]} <ArrowRight size={15} />
             </button>
           ) : (
-            <button className="btn-primary" disabled={creating || !kept} onClick={create}>
-              <Sparkles size={15} /> {creating ? "Starting..." : "Create my book"}
+            <button className="btn-primary" disabled={creating || !kept || !!reading} onClick={create}>
+              <Paintbrush size={15} />{" "}
+              {reading ? `Reading pictures ${reading.done} of ${reading.total}...` : creating ? "Starting..." : "Create my book"}
             </button>
           )}
         </div>

@@ -88,7 +88,8 @@ OCR_MIN_SHARE = 0.03  # a picture smaller than this share of the page (icons, lo
 OCR_MIN_SCORE = 0.6  # lines the model is less sure of are dropped
 OCR_MAX_REGIONS = 40  # per upload with OCR on this server: the upload waits for it
 OCR_MAX_REGIONS_API = 100  # with GLM-OCR, which reads several pictures at once on its own servers
-OCR_API_WORKERS = 6
+OCR_API_WORKERS = 12  # pictures read at the same time with GLM-OCR (on Z.ai's servers)
+OCR_JPEG_QUALITY = 85  # pictures are sent as JPEG: a fraction of a PNG's size, so much quicker to upload
 OCR_API_TIMEOUT = 90
 # GLM-OCR blocks carry no font size: they take the body size, headings twice it (see _from_pdf)
 BODY_SIZE, HEADING_SIZE = -1.0, -2.0
@@ -192,12 +193,14 @@ def _glm_blocks(png: bytes, clip, text_boxes: list) -> list[tuple[float, float, 
     import httpx
     import pymupdf
 
-    r = httpx.post(
-        settings.ocr_api_url,
-        headers={"Authorization": f"Bearer {_api_key()}"},
-        json={"model": settings.ocr_model, "file": "data:image/png;base64," + base64.b64encode(png).decode()},
-        timeout=OCR_API_TIMEOUT,
-    )
+    import time
+
+    body = {"model": settings.ocr_model, "file": "data:image/jpeg;base64," + base64.b64encode(png).decode()}
+    for attempt in range(3):
+        r = httpx.post(settings.ocr_api_url, headers={"Authorization": f"Bearer {_api_key()}"}, json=body, timeout=OCR_API_TIMEOUT)
+        if r.status_code not in (429, 502, 503) or attempt == 2:
+            break
+        time.sleep(1.5 * (attempt + 1))  # busy: a short pause rather than the slow local fallback
     r.raise_for_status()
     out = []
     for element in [e for page in (r.json().get("layout_details") or []) for e in page]:
@@ -245,14 +248,56 @@ def _ocr_regions(page, text_blocks: list, words: int) -> list:
     return pictures
 
 
-def _from_pdf(data: bytes) -> tuple[str, list[tuple[str, str]], dict]:
+def _job_key(number: int, clip) -> tuple:
+    return (number, round(clip.x0), round(clip.y0), round(clip.x1), round(clip.y1))
+
+
+def _render(doc, number: int, clip) -> bytes:
+    return doc[number].get_pixmap(dpi=OCR_DPI, clip=clip).tobytes("jpeg", jpg_quality=OCR_JPEG_QUALITY)
+
+
+def _read_chunk(doc, jobs: list, chunk: list[int]) -> dict[int, list]:
+    """Read some pictures at once: rendered now, sent to GLM-OCR together; any it cannot read
+    (or all of them, with OCR_PROVIDER=local) are read here with RapidOCR."""
+    scale = OCR_DPI / 72
+    images = {i: _render(doc, jobs[i][0], jobs[i][1]) for i in chunk}
+    found: dict[int, list] = {}
+    if _use_api():
+        def read(i):
+            number, clip, boxes = jobs[i]
+            try:
+                return i, _glm_blocks(images[i], clip, boxes)
+            except Exception as exc:
+                log.warning("GLM-OCR could not read a picture on PDF page %s (%s); reading it here instead", number + 1, exc)
+                return i, None
+
+        with ThreadPoolExecutor(min(OCR_API_WORKERS, len(chunk))) as pool:
+            found = {i: blocks for i, blocks in pool.map(read, chunk) if blocks is not None}
+    for i in chunk:
+        if i in found or _ocr_engine() is None:
+            continue
+        number, clip, boxes = jobs[i]
+        try:
+            found[i] = _ocr_blocks(_ocr_lines(images[i], clip, scale), boxes)
+        except Exception:
+            log.exception("OCR failed on PDF page %s", number + 1)
+    return found
+
+
+def _from_pdf(data: bytes, ocr_limit: int | None = None, ocr_cache: dict | None = None,
+              on_progress=None) -> tuple[str, list[tuple[str, str]], dict]:
+    """ocr_limit: read at most this many pictures that ocr_cache does not have yet (None: all; 0: none,
+    only what the cache holds). ocr_cache: picture -> text blocks, shared between calls, so the upload
+    can read the first pictures and a background task the rest. on_progress(done, total) is called
+    after each group of pictures."""
     import pymupdf
 
+    cache: dict = {} if ocr_cache is None else ocr_cache
     doc = pymupdf.open(stream=data, filetype="pdf")
     title = (doc.metadata or {}).get("title") or ""
     # per PDF page: (top, font size, text, near top or bottom edge)
     pages: list[list[tuple[float, float, str, bool]]] = []
-    jobs = []  # (page number, png, clip, scale, text boxes) to read with OCR
+    jobs = []  # (page number, clip, text boxes) to read with OCR, rendered only when read
     native_text = []
     for number, page in enumerate(doc):
         height = page.rect.height or 1
@@ -277,45 +322,40 @@ def _from_pdf(data: bytes) -> tuple[str, list[tuple[str, str]], dict]:
         cap = OCR_MAX_REGIONS_API if _use_api() else OCR_MAX_REGIONS
         if settings.ocr_provider != "off" and len(jobs) < cap:
             for clip in _ocr_regions(page, counted, words)[: cap - len(jobs)]:
-                scale = OCR_DPI / 72
-                png = page.get_pixmap(dpi=OCR_DPI, clip=clip).tobytes("png")
-                jobs.append((number, png, clip, scale, boxes))
+                jobs.append((number, clip, boxes))
+
+    # read the pictures not read yet, in page order, a group at a time
+    todo = [i for i, (number, clip, _) in enumerate(jobs) if _job_key(number, clip) not in cache]
+    if ocr_limit is not None:
+        todo = todo[:ocr_limit]
+    for start in range(0, len(todo), OCR_API_WORKERS if _use_api() else 1):
+        chunk = todo[start:start + (OCR_API_WORKERS if _use_api() else 1)]
+        found = _read_chunk(doc, jobs, chunk)
+        for i in chunk:
+            cache[_job_key(jobs[i][0], jobs[i][1])] = found.get(i, [])  # a picture that cannot be read is not tried again
+        if on_progress:
+            on_progress(sum(1 for n, c, _ in jobs if _job_key(n, c) in cache), len(jobs))
     doc.close()
 
-    # read the pictures, and put their text where it sits on the page
+    # put what was read where it sits on the page
     ocr_pages: set[int] = set()
-    results: dict[int, list] = {}  # job index -> blocks
-    if jobs and _use_api():
-        def read(i):
-            number, png, clip, scale, boxes = jobs[i]
-            try:
-                return i, _glm_blocks(png, clip, boxes)
-            except Exception as exc:
-                log.warning("GLM-OCR could not read a picture on PDF page %s (%s); reading it here instead", number + 1, exc)
-                return i, None
-
-        with ThreadPoolExecutor(OCR_API_WORKERS) as pool:
-            results = {i: found for i, found in pool.map(read, range(len(jobs))) if found is not None}
-    left = [i for i in range(len(jobs)) if i not in results]
-    if left and _ocr_engine() is not None:
-        for i in left:
-            number, png, clip, scale, boxes = jobs[i]
-            try:
-                results[i] = _ocr_blocks(_ocr_lines(png, clip, scale), boxes)
-            except Exception:
-                log.exception("OCR failed on PDF page %s", number + 1)
-    for i, found in results.items():
-        if found:
-            number = jobs[i][0]
+    waiting_pages: set[int] = set()
+    for number, clip, _ in jobs:
+        key = _job_key(number, clip)
+        if key not in cache:
+            waiting_pages.add(number)
+        elif cache[key]:
             ocr_pages.add(number)
-            pages[number].extend((y0, size, text, False) for y0, size, text in found)
-        for number in ocr_pages:
-            pages[number].sort(key=lambda b: b[0])
+            pages[number].extend((y0, size, text, False) for y0, size, text in cache[key])
+    for number in ocr_pages:
+        pages[number].sort(key=lambda b: b[0])
     notes = {
         "pdf_pages": len(pages),
-        # pages with nothing readable at all, even with OCR
-        "pdf_pages_without_text": sum(1 for i, has in enumerate(native_text) if not has and i not in ocr_pages),
+        # pages with nothing readable at all, even with OCR (pages still to be read are not counted)
+        "pdf_pages_without_text": sum(1 for i, has in enumerate(native_text) if not has and i not in ocr_pages and i not in waiting_pages),
         "pdf_pages_read_from_pictures": len(ocr_pages),
+        "pdf_pictures": len(jobs),
+        "pdf_pictures_waiting": sum(1 for n, c, _ in jobs if _job_key(n, c) not in cache),
     }
     pages = [[(size, text, edge) for _, size, text, edge in blocks] for blocks in pages]
 
@@ -408,13 +448,15 @@ def _from_text(data: bytes, markdown: bool) -> tuple[str, list[tuple[str, str]]]
 # ---------------------------------------------------------------------------
 
 
-def parse_document(filename: str, data: bytes) -> ParsedDoc:
+def parse_document(filename: str, data: bytes, ocr_limit: int | None = None, ocr_cache: dict | None = None,
+                   on_progress=None) -> ParsedDoc:
+    """ocr_limit, ocr_cache and on_progress are for PDFs; see _from_pdf."""
     ext = Path(filename).suffix.lower()
     if ext not in SUPPORTED:
         raise ValueError(f"Unsupported file type {ext}. Use PDF, DOCX, TXT or Markdown.")
     notes: dict = {}
     if ext == ".pdf":
-        title, items, notes = _from_pdf(data)
+        title, items, notes = _from_pdf(data, ocr_limit, ocr_cache, on_progress)
         # no title in the metadata: the big heading on the first page names the book
         if not title.strip() and items and items[0][0] == "h" and not _looks_like_heading(items[0][1]):
             title, items = items[0][1], items[1:]
