@@ -270,9 +270,37 @@ input[type="range"]::-moz-range-thumb {
   .ink,
   .step-pop,
   .burst-star,
-  .step-cheer {
+  .step-cheer,
+  .vg-flow,
+  .vg-spin {
     animation: none !important;
   }
+}
+
+/* The Van Gogh loader (pages/Preparing.tsx): brush strokes that flow along like the sky in
+   The Starry Night, spirals that turn, and one yellow stroke painted across as the book is made. */
+.vg-flow {
+  stroke-dasharray: 46 22;
+  animation: vg-flow var(--flow, 3s) linear infinite;
+}
+@keyframes vg-flow {
+  to { stroke-dashoffset: -136; }
+}
+.vg-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vg-spin var(--spin, 14s) linear infinite;
+}
+@keyframes vg-spin {
+  to { transform: rotate(360deg); }
+}
+.vg-brush {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: vg-brush var(--paint, 15s) linear forwards;
+}
+@keyframes vg-brush {
+  to { stroke-dashoffset: 0; }
 }
 
 /* A quiet stand-in for spinners: a thin line of ink that drifts across. */

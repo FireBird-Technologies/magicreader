@@ -6,6 +6,7 @@ import { PagePicker, type OutlinePage } from "../components/PagePicker";
 import { PageTimeline } from "../components/PageTimeline";
 import { UpgradeButton } from "../components/Shell";
 import { api, type Book, type LookOptions, type UploadNotes, type VoiceLibrary } from "../lib/api";
+import { startSetup } from "../lib/pendingSetup";
 import { useAuth } from "../lib/auth";
 
 /**
@@ -104,23 +105,21 @@ export default function Setup() {
       return n;
     });
 
-  const create = async () => {
+  // the loader opens at once; the request runs behind it (pages/Preparing.tsx waits for it)
+  const create = () => {
     setCreating(true);
     setError("");
-    try {
-      await api.post(`/books/${id}/setup`, {
+    const request = api
+      .post(`/books/${id}/setup`, {
         keep: pages.filter((p) => !skipped.has(p.index)).map((p) => p.index),
         look: look === "custom" && !custom.trim() ? "suggested" : look,
         custom_style: look === "custom" ? custom : null,
         voice_id: voice,
         summary,
-      });
-      refresh();
-      navigate(`/book/${id}/preparing`);
-    } catch (e) {
-      setError((e as Error).message);
-      setCreating(false);
-    }
+      })
+      .then(() => refresh());
+    startSetup(id, request);
+    navigate(`/book/${id}/preparing`);
   };
 
   const canNext = step === 0 ? kept > 0 && final <= maxPages : true;

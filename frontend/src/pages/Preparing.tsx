@@ -1,228 +1,216 @@
-import { ArrowRight, BookOpen } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { api, type Book, type BookSummary } from "../lib/api";
-import { useAuth } from "../lib/auth";
-import { Quill } from "../components/Quill";
+import { api, type Book } from "../lib/api";
+import { clearSetup, pendingSetup } from "../lib/pendingSetup";
 
-/** Shown once setup is done: one progress bar and Quill the mascot. The painted pages stay hidden until the book is opened.
- *  Most people skipped past it, so it moves on to the book by itself: as soon as the first page's picture is
- *  ready (loaded first, so the book opens on it), and after AUTO_OPEN_SECS at the latest. */
+/**
+ * Shown the moment the reader finishes setup: nothing but a wide Van Gogh loader for WAIT_SECS.
+ * Behind it the server paints (the first page first), narrates and composes the music, all at
+ * once, and this screen loads the first pictures as they arrive, so the book opens on a painted
+ * page. Then it opens the book.
+ */
+const WAIT_SECS = 15;
+const PRELOAD = 3; // pictures of the first pages to have loaded before the book opens
 
-const AUTO_OPEN_SECS = 20;
+export default function Preparing() {
+  const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const [setupDone, setSetupDone] = useState(() => !pendingSetup(id));
+  const [error, setError] = useState("");
+  const [book, setBook] = useState<Book | null>(null);
+  const [timeUp, setTimeUp] = useState(false);
+  const loaded = useRef(new Set<string>());
 
-/** A little burst of stars when a step completes. */
-function Burst() {
+  // the setup request started on the last setup step
+  useEffect(() => {
+    const request = pendingSetup(id);
+    if (!request) return;
+    let live = true;
+    request
+      .then(() => live && setSetupDone(true))
+      .catch((e: Error) => live && setError(e.message || "Something went wrong"))
+      .finally(() => clearSetup(id));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+
+  // once it is made, follow the painting and load the first pictures
+  useEffect(() => {
+    if (!setupDone || error) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = () =>
+      api
+        .get<Book>(`/books/${id}`)
+        .then((b) => {
+          if (!live) return;
+          setBook(b);
+          for (const p of b.pages.slice(0, PRELOAD)) {
+            if (p.image_status === "ready" && p.image_url && !loaded.current.has(p.image_url)) {
+              loaded.current.add(p.image_url);
+              new Image().src = p.image_url;
+            }
+          }
+          timer = setTimeout(poll, 1500);
+        })
+        .catch(() => live && (timer = setTimeout(poll, 3000)));
+    poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [setupDone, error, id]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setTimeUp(true), WAIT_SECS * 1000);
+    return () => clearTimeout(t);
+  }, []);
+
+  // open the book when the wait is over (and the book exists)
+  useEffect(() => {
+    if (timeUp && setupDone && !error) navigate(`/book/${id}`, { replace: true });
+  }, [timeUp, setupDone, error, id, navigate]);
+
+  // arriving here without a setup (a reload, an old link) on a book still in draft: back to setup
+  if (book?.status === "draft" && !pendingSetup(id)) return <Navigate to={`/book/${id}/setup`} replace />;
+
   return (
-    <span className="pointer-events-none absolute inset-0" aria-hidden>
-      {Array.from({ length: 8 }, (_, i) => (
-        <span
-          key={i}
-          className="burst-star absolute left-1/2 top-1/2 h-1.5 w-1.5 rounded-full bg-sun"
-          style={{ ["--a" as string]: `${i * 45}deg` }}
-        />
-      ))}
-    </span>
-  );
-}
-
-// ------------------------------------------------------------------ survey
-
-const QUESTIONS = [
-  { key: "found_us", q: "How did you find Magicreader?", options: ["Google search", "Social media", "A friend", "YouTube", "An AI assistant"] },
-  { key: "creating", q: "What are you hoping to create?", options: ["Stories for children", "My own writing", "Study notes", "Work documents", "Audiobooks for me"] },
-  { key: "audience", q: "Who will be listening?", options: ["Just me", "My kids", "My students", "My team or clients", "Readers or fans"] },
-] as const;
-
-function Survey({ onDone }: { onDone: () => void }) {
-  const [i, setI] = useState(0);
-  const [other, setOther] = useState("");
-  const [thanks, setThanks] = useState(false);
-  const q = QUESTIONS[i];
-
-  const answer = (value: string) => {
-    api.post("/me/survey", { [q.key]: value }).catch(() => {});
-    setOther("");
-    setThanks(true);
-    setTimeout(() => {
-      setThanks(false);
-      if (i + 1 < QUESTIONS.length) setI(i + 1);
-      else onDone();
-    }, 900);
-  };
-
-  return (
-    <div className="card relative overflow-hidden p-5">
-      <div className="flex items-center justify-between">
-        <p className="eyebrow">While you wait · {i + 1} of {QUESTIONS.length}</p>
-        <button className="text-xs text-muted hover:text-ink" onClick={onDone}>
-          Skip
-        </button>
-      </div>
-      <div className="mt-1 flex gap-1">
-        {QUESTIONS.map((_, k) => (
-          <span key={k} className={`h-1 flex-1 rounded-full transition-colors duration-500 ${k < i || (k === i && thanks) ? "bg-sun" : "bg-ink/15"}`} />
-        ))}
-      </div>
-      {thanks ? (
-        <p key={`t${i}`} className="step-cheer relative mt-6 py-6 text-center font-medium">
-          <Burst />
-          {i + 1 < QUESTIONS.length ? "Thank you! One more..." : "Thank you, that really helps."}
-        </p>
-      ) : (
-        <div key={i} className="animate-fade-in">
-          <p className="mt-4 font-semibold tracking-tight">{q.q}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {q.options.map((o) => (
-              <button
-                key={o}
-                onClick={() => answer(o)}
-                className="rounded-full border border-line/20 px-3 py-1.5 text-sm transition hover:-translate-y-0.5 hover:border-sun hover:bg-sun/15"
-              >
-                {o}
-              </button>
-            ))}
-          </div>
-          <form
-            className="mt-3 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (other.trim()) answer(other.trim());
-            }}
-          >
-            <input className="input !py-1.5 text-sm" placeholder="Something else..." value={other} maxLength={200} onChange={(e) => setOther(e.target.value)} />
-            <button className="btn-outline !py-1.5 text-sm" disabled={!other.trim()}>
-              Send
-            </button>
-          </form>
+    <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center gap-8 bg-[#050b1f] px-4">
+      {error ? (
+        <div className="max-w-md text-center text-[#f0e8d2]">
+          <p className="text-lg font-semibold">The book could not be made</p>
+          <p className="mt-2 text-sm text-[#f0e8d2]/70">{error}</p>
+          <Link to={`/book/${id}/setup`} className="btn-primary mt-6 inline-flex">
+            <ArrowLeft size={15} /> Back to setup
+          </Link>
         </div>
+      ) : (
+        <>
+          <VanGoghLoader seconds={WAIT_SECS} />
+          <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#f0e8d2]/60" aria-live="polite">
+            Painting your book
+          </p>
+        </>
       )}
     </div>
   );
 }
 
-// ------------------------------------------------------------------ page
+/** An Archimedean spiral, as an SVG path: the swirls in the sky. */
+function spiral(cx: number, cy: number, turns: number, gap: number): string {
+  const pts: string[] = [];
+  for (let t = 0; t <= turns * Math.PI * 2; t += 0.25) {
+    const r = 4 + (gap * t) / (Math.PI * 2);
+    pts.push(`${(cx + r * Math.cos(t)).toFixed(1)},${(cy + r * Math.sin(t)).toFixed(1)}`);
+  }
+  return `M${pts.join(" L")}`;
+}
 
-export default function Preparing() {
-  const { id = "" } = useParams();
-  const { user, refresh } = useAuth();
-  const [book, setBook] = useState<Book | null>(null);
-  const [firstBook, setFirstBook] = useState(false);
-  const [surveyOpen, setSurveyOpen] = useState(true);
-  const navigate = useNavigate();
-  const [left, setLeft] = useState(AUTO_OPEN_SECS);
+/** A row of sky: a long wave from x0 to x1, like one of The Starry Night's brush strokes. */
+function wave(y: number, amp: number, len: number, phase: number, x0 = -40, x1 = 1240): string {
+  let d = `M${x0},${y}`;
+  for (let i = 0, x = x0; x < x1; i++, x += len) {
+    const up = ((i + phase) % 2 === 0 ? -1 : 1) * amp;
+    const end = Math.min(x + len, x1);
+    d += ` Q${(x + end) / 2},${y + up} ${end},${y}`;
+  }
+  return d;
+}
 
-  const load = useCallback(() => api.get<Book>(`/books/${id}`).then(setBook).catch(() => {}), [id]);
-  useEffect(() => {
-    load();
-    api.get<BookSummary[]>("/books").then((b) => setFirstBook(b.length === 1)).catch(() => {});
-  }, [load]);
+const ROWS: { y: number; amp: number; len: number; color: string; width: number; flow: number; opacity: number }[] = [
+  { y: 34, amp: 10, len: 150, color: "#6fa8dc", width: 5, flow: 3.6, opacity: 0.55 },
+  { y: 58, amp: 14, len: 190, color: "#2f63c4", width: 9, flow: 4.4, opacity: 0.9 },
+  { y: 86, amp: 12, len: 170, color: "#f0e8d2", width: 3, flow: 3.0, opacity: 0.35 },
+  { y: 110, amp: 16, len: 210, color: "#1d4596", width: 10, flow: 5.0, opacity: 0.95 },
+  { y: 138, amp: 11, len: 160, color: "#6fa8dc", width: 4, flow: 3.3, opacity: 0.5 },
+  { y: 162, amp: 13, len: 200, color: "#2f63c4", width: 8, flow: 4.8, opacity: 0.8 },
+];
 
-  const working = !book || book.status === "illustrating" || book.music_status === "pending";
-  useEffect(() => {
-    if (!working) return;
-    const t = setTimeout(load, 2000);
-    return () => clearTimeout(t);
-  }, [book, working, load]);
+const STARS = [
+  { x: 150, y: 46, r: 5 }, { x: 330, y: 150, r: 4 }, { x: 520, y: 40, r: 6 },
+  { x: 700, y: 128, r: 4 }, { x: 880, y: 52, r: 5 }, { x: 1010, y: 150, r: 3.5 },
+];
 
-  // on to the book by itself: once the first picture is ready, or when the countdown ends
-  const first = book?.pages?.[0];
-  const firstReady = !!first && first.image_status !== "pending";
-  useEffect(() => {
-    if (left <= 0) return void navigate(`/book/${id}`, { replace: true });
-    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
-    return () => clearTimeout(t);
-  }, [left, id, navigate]);
-  useEffect(() => {
-    if (!firstReady) return;
-    let live = true;
-    const go = () => live && navigate(`/book/${id}`, { replace: true });
-    // load the picture before opening, so the book opens on it instead of a blank page
-    const url = first?.image_status === "ready" ? first.image_url : null;
-    if (url) {
-      const img = new Image();
-      img.onload = img.onerror = () => setTimeout(go, 800);
-      img.src = url;
-    } else setTimeout(go, 800);
-    return () => {
-      live = false;
-    };
-  }, [firstReady]); // only when the first picture arrives
-
-  if (book?.status === "draft") return <Navigate to={`/book/${id}/setup`} replace />;
-
-  const pages = book?.pages ?? [];
-  const painted = pages.filter((p) => p.image_status !== "pending").length;
-  const done = !!book && book.status !== "illustrating";
-  const pct = pages.length ? Math.round((painted / pages.length) * 100) : 0;
-  const status = !book
-    ? "\u00a0"
-    : done
-      ? "Every page is painted."
-      : painted === 0
-        ? `Setting up ${book.theme ? `"${book.theme}"` : "your book"} and painting the first page`
-        : `Painting page ${Math.min(painted + 1, pages.length)} of ${pages.length}`;
-
+function VanGoghLoader({ seconds }: { seconds: number }) {
+  const swirls = useMemo(() => [spiral(420, 96, 3.2, 13), spiral(760, 92, 2.6, 11)], []);
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-24 pt-10">
-      <div className="rise flex flex-wrap items-end justify-between gap-6">
-        <div className="min-w-0">
-          <span className="eyebrow">Your new book</span>
-          <h1 className="mt-3 truncate text-4xl font-semibold tracking-[-0.03em]">{book?.title ?? "\u00a0"}</h1>
-          <p className="mt-2 text-muted">A little magic is going into every page. You can start reading now.</p>
-        </div>
-        <Link to={`/book/${id}`} className="btn-primary">
-          <BookOpen size={15} /> Open the book <ArrowRight size={14} />
-        </Link>
-      </div>
+    <svg
+      viewBox="0 0 1200 230"
+      className="w-[min(1200px,94vw)] overflow-visible"
+      role="progressbar"
+      aria-label="Painting your book"
+      aria-valuemin={0}
+      aria-valuemax={seconds}
+    >
+      <defs>
+        <linearGradient id="vg-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#0d1c4d" />
+          <stop offset="1" stopColor="#0a1330" />
+        </linearGradient>
+        <radialGradient id="vg-glow">
+          <stop offset="0" stopColor="#f4c430" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#f4c430" stopOpacity="0" />
+        </radialGradient>
+        {/* the crescent: a disc with a smaller one cut out of it */}
+        <mask id="vg-crescent">
+          <circle cx="1110" cy="62" r="30" fill="#fff" />
+          <circle cx="1122" cy="54" r="26" fill="#000" />
+        </mask>
+        <clipPath id="vg-band">
+          <rect x="0" y="0" width="1200" height="196" rx="22" />
+        </clipPath>
+      </defs>
 
-      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="card p-6 shadow-lift">
-          <div className="flex items-baseline justify-between gap-4">
-            <p key={done ? "done" : "work"} className={`relative font-medium ${done ? "step-cheer" : ""}`}>
-              {done && <Burst />}
-              {status}
-            </p>
-            <span className="font-mono text-xs text-muted">{pct}%</span>
-          </div>
-          <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-ink/10">
-            <span className="block h-full rounded-full bg-sun transition-all duration-1000 ease-out" style={{ width: `${Math.max(pct, book ? 3 : 0)}%` }} />
-          </span>
-          {book?.music_status === "pending" && <p className="mt-2 text-xs text-muted">Its music theme is being composed too.</p>}
+      <g clipPath="url(#vg-band)">
+        <rect width="1200" height="196" fill="url(#vg-sky)" />
+        {/* the flowing sky */}
+        {ROWS.map((r, i) => (
+          <path
+            key={i}
+            d={wave(r.y, r.amp, r.len, i % 2)}
+            fill="none"
+            stroke={r.color}
+            strokeOpacity={r.opacity}
+            strokeWidth={r.width}
+            strokeLinecap="round"
+            className="vg-flow"
+            style={{ ["--flow" as string]: `${r.flow}s`, animationDirection: i % 2 ? "reverse" : "normal" }}
+          />
+        ))}
+        {/* the two great swirls */}
+        {swirls.map((d, i) => (
+          <g key={i} className="vg-spin" style={{ ["--spin" as string]: `${i ? 18 : 13}s`, animationDirection: i ? "reverse" : "normal" }}>
+            <path d={d} fill="none" stroke="#f0e8d2" strokeOpacity="0.55" strokeWidth="4" strokeLinecap="round" />
+            <path d={d} fill="none" stroke="#6fa8dc" strokeOpacity="0.8" strokeWidth="2" strokeLinecap="round" transform="translate(3 2)" />
+          </g>
+        ))}
+        {/* stars, each with its halo */}
+        {STARS.map((s, i) => (
+          <g key={i} className="animate-twinkle" style={{ animationDelay: `${i * 0.45}s`, transformBox: "fill-box", transformOrigin: "center" }}>
+            <circle cx={s.x} cy={s.y} r={s.r * 4} fill="url(#vg-glow)" />
+            <circle cx={s.x} cy={s.y} r={s.r * 2.2} fill="none" stroke="#f4c430" strokeOpacity="0.5" strokeWidth="1.5" />
+            <circle cx={s.x} cy={s.y} r={s.r} fill="#f8dc6b" />
+          </g>
+        ))}
+        {/* the crescent moon */}
+        <circle cx="1110" cy="62" r="70" fill="url(#vg-glow)" />
+        <circle cx="1110" cy="62" r="30" fill="#f4c430" mask="url(#vg-crescent)" />
+      </g>
 
-          <Quill done={done} />
-
-          {/* the way in, right where Quill is talking: larger and lit once the book is finished */}
-          <div className="mt-6 flex flex-col items-center gap-2">
-            <Link
-              to={`/book/${id}`}
-              className={`btn-primary transition-all duration-500 ${done ? "step-cheer !px-8 !py-4 text-lg shadow-[0_0_48px_rgb(var(--sun)/0.5)]" : "!px-6 !py-3"}`}
-            >
-              <BookOpen size={done ? 20 : 16} /> {done ? "Open your book" : "Start reading now"} <ArrowRight size={done ? 18 : 15} />
-            </Link>
-            <span className="text-xs text-muted">{done ? "Press Listen and the narrator begins." : "Pictures fill in behind the words as you read."}</span>
-            <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted" aria-live="polite">
-              {done || firstReady ? "Opening your book..." : `Opening your book in ${Math.max(left, 0)}s`}
-            </span>
-          </div>
-        </section>
-
-        <aside className="space-y-6">
-          {firstBook && user && !user.survey_done && surveyOpen ? (
-            <Survey
-              onDone={() => {
-                setSurveyOpen(false);
-                refresh();
-              }}
-            />
-          ) : (
-            <div className="card p-5 text-sm text-muted">
-              <p className="font-medium text-ink">While you wait</p>
-              <p className="mt-2">Open the book and press Listen: the narration starts straight away, and pictures fill in behind the words.</p>
-            </div>
-          )}
-        </aside>
-      </div>
-    </div>
+      {/* the progress: one yellow brush stroke, painted across as the book is made */}
+      <path d={wave(214, 7, 145, 0, 24, 1176)} fill="none" stroke="#f0e8d2" strokeOpacity="0.12" strokeWidth="10" strokeLinecap="round" />
+      <path
+        d={wave(214, 7, 145, 0, 24, 1176)}
+        pathLength={1}
+        fill="none"
+        stroke="#f4c430"
+        strokeWidth="10"
+        strokeLinecap="round"
+        className="vg-brush"
+        style={{ ["--paint" as string]: `${seconds}s` }}
+      />
+    </svg>
   );
 }
