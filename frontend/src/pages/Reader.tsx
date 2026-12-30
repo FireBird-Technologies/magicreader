@@ -500,7 +500,8 @@ function ReaderView({ shared = false, featured }: Props) {
   const narratorPortrait = fixedNarrator?.portrait ?? ownNarrator?.portrait;
   // the music starts on its own, quietly, as the book opens, then plays and pauses with the narration
   // (playing, not audioLoading: it keeps going while the next page loads)
-  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing, key, musicPending, true);
+  // the music switch is remembered for the reader's own books, not for Library books or shared links
+  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing, key, musicPending, true, !readOnly);
   const inking = prefs.glow && playing && !audioLoading && timings?.page === safeIndex && !!timings.words;
   const liveWord = useLiveWord(audio.current, timings?.page === safeIndex ? timings.words : null, inking);
 

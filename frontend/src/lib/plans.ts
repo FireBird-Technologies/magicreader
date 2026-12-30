@@ -7,6 +7,7 @@ export const freeFeatures = (l: Limits) => [
   `1 illustrated book of up to ${l.free_pages} pages`,
   "Every page painted and narrated",
   "A music theme for the book",
+  "Living pages: scenes that move",
   "EPUB and PDF downloads",
 ];
 
@@ -14,7 +15,6 @@ export const freeFeatures = (l: Limits) => [
 export const unlimitedFeatures = (l: Limits) => [
   "As many books as you like",
   `Up to ${l.max_pages} pages in each one`,
-  "Living pages: scenes that move",
   "Summarize long documents into a story",
   "Design or clone your own narrator",
   "Export the whole book as an MP4 film",

@@ -481,7 +481,7 @@ def animate(
     book_id: int,
     index: int,
     background: BackgroundTasks,
-    user: User = Depends(require_pro),
+    user: User = Depends(get_current_user),  # living pages are on every plan
     db: Session = Depends(get_db),
 ):
     if not settings.elevenlabs_api_key:
