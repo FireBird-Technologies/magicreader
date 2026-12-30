@@ -6,6 +6,7 @@ import { PageArt } from "../components/PageArt";
 import { PageLayout, freeSide } from "../components/PageLayout";
 import { PageTurner } from "../components/PageTurner";
 import { ShareMenu } from "../components/ShareMenu";
+import { SignInDialog } from "../components/SignIn";
 import { MusicBar, useBookMusic } from "../components/BookMusic";
 import { DownloadMenu } from "../components/DownloadMenu";
 import { ContentsPanel, NarrationPanel, TextPanel, type Sleep } from "../components/ReaderPanels";
@@ -37,6 +38,8 @@ export default function Reader(props: Props) {
 
 /** With `shared`, it opens a book through its public link: read-only, and narration
  * plays only for pages the owner has already narrated. */
+const SIGNUP_PROMPTED = "magicreader_signup_prompted";
+
 function ReaderView({ shared = false, featured }: Props) {
   const { id = "", token = "" } = useParams();
   const navigate = useNavigate();
@@ -361,6 +364,27 @@ function ReaderView({ shared = false, featured }: Props) {
     playFrom(safeIndex);
   };
 
+  // ---------------------------------------------------------------- sign-up prompt for visitors
+  // Someone signed out, reading a Library book or a shared link, is asked to make an account after the first page
+  // turn. The narration (and the music with it) pauses; closing the prompt carries on from the new page. Asked once
+  // per browser session. Signing up keeps their place: the reading position is saved per book.
+  const [gate, setGate] = useState<{ resume: boolean } | null>(null);
+  const lastIndex = useRef<number | null>(null);
+  useEffect(() => {
+    if (!book) return; // the saved position arriving with the book is not a page turn
+    const prev = lastIndex.current;
+    lastIndex.current = safeIndex;
+    if (prev === null || safeIndex <= prev || user || !readOnly || sessionStorage.getItem(SIGNUP_PROMPTED)) return;
+    sessionStorage.setItem(SIGNUP_PROMPTED, "1");
+    setGate({ resume: playing });
+    stop();
+  }, [safeIndex, book]);
+  const closeGate = () => {
+    const resume = gate?.resume;
+    setGate(null);
+    if (resume) playFrom(safeIndex);
+  };
+
   // speed or tone changed: apply it to the page being read
   useEffect(() => {
     const i = loadedIndex.current;
@@ -488,8 +512,9 @@ function ReaderView({ shared = false, featured }: Props) {
   const ownNarrator = cast.find((n) => n.voice_id === (voices?.selected_voice_id ?? user?.voice?.voice_id));
   const narratorName = fixedNarrator?.name ?? ownNarrator?.name ?? user?.voice?.name ?? "Aldous";
   const narratorPortrait = fixedNarrator?.portrait ?? ownNarrator?.portrait;
-  // the music starts on its own, quietly, as soon as the book opens
-  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing && !audioLoading, key, musicPending, true);
+  // the music starts on its own, quietly, as the book opens, then plays and pauses with the narration
+  // (playing, not audioLoading: it keeps going while the next page loads)
+  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing, key, musicPending, true);
   const inking = prefs.glow && playing && !audioLoading && timings?.page === safeIndex && !!timings.words;
   const liveWord = useLiveWord(audio.current, timings?.page === safeIndex ? timings.words : null, inking);
 
@@ -635,6 +660,14 @@ function ReaderView({ shared = false, featured }: Props) {
 
   return (
     <div ref={root} style={{ "--backdrop": prefs.backdrop } as CSSProperties} className={`mx-auto px-4 ${full && idle && playing ? "cursor-none" : ""} ${full ? "flex h-screen max-w-none flex-col justify-center gap-4 overflow-auto bg-canvas px-10 py-6" : "max-w-[1440px] pb-16 pt-6"}`}>
+      {gate && (
+        <SignInDialog
+          start="signup"
+          intro="Enjoying it? Make a free account to keep reading, and turn your own documents into books like this one."
+          onClose={closeGate}
+          onSignedIn={() => setGate(null)}
+        />
+      )}
       {/* title bar */}
       {!full && (
         <div className="glass rise relative z-30 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-minimal p-2 shadow-depth sm:flex-nowrap sm:gap-3">

@@ -22,8 +22,10 @@ export const MUSIC_TRACKS: MusicTrack[] = [
 /**
  * Music under the narration. The book's own theme plays by default, or one of
  * MUSIC_TRACKS (the choice is kept per book). The volume is a share of the voice's
- * volume, 30% to start. Browsers only allow sound after a click, so it starts with the
- * first Listen or a press of a music control.
+ * volume. With autoplay it starts as the book opens; browsers may hold sound back
+ * until the first click or key press, and then it starts on that.
+ * Once the narration has been played, the music follows it: it plays while the
+ * narrator reads and fades out and pauses when the narration is paused or stopped.
  */
 export function useBookMusic(bookUrl: string | null | undefined, narrating: boolean, key = "default", bookPending = false, autoplay = false) {
   const [on, setOn] = useState(() => localStorage.getItem(PREF) !== "off");
@@ -33,6 +35,8 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
   });
   const [track, setTrackState] = useState<string>(() => localStorage.getItem(TRACK(key)) ?? "book");
   const [started, setStarted] = useState(autoplay);
+  // true once the narration has played: from then on the music follows play and pause
+  const [narrated, setNarrated] = useState(false);
   const el = useRef<HTMLAudioElement | null>(null);
   const target = useRef(volume);
   target.current = volume;
@@ -58,13 +62,28 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
   }, [url]);
 
   useEffect(() => {
-    if (narrating) setStarted(true);
+    if (!narrating) return;
+    setStarted(true);
+    setNarrated(true);
   }, [narrating]);
+
+  const playing = on && started && (!narrated || narrating);
 
   useEffect(() => {
     const a = el.current;
     if (!a) return;
-    if (!on || !started) return void a.pause();
+    if (!playing) {
+      // paused or turned off: a short fade, then pause
+      if (a.paused) return;
+      const fade = setInterval(() => {
+        a.volume = Math.max(0, a.volume - 0.02);
+        if (a.volume <= 0) {
+          clearInterval(fade);
+          a.pause();
+        }
+      }, 30);
+      return () => clearInterval(fade);
+    }
     // This run ends when the music is switched, turned off or closed. A play() still
     // pending then fails, and must not leave a retry behind that restarts this track.
     let live = true;
@@ -89,7 +108,7 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
       window.removeEventListener("pointerdown", retry);
       window.removeEventListener("keydown", retry);
     };
-  }, [on, started, url]);
+  }, [playing, url]);
 
   const toggle = () => {
     setStarted(true);
@@ -115,7 +134,7 @@ export function useBookMusic(bookUrl: string | null | undefined, narrating: bool
 
   return {
     available: !!url || bookPending,
-    on: on && started && !!url,
+    on: playing && !!url,
     enabled: on,
     toggle,
     volume,

@@ -1,7 +1,8 @@
 import { ArrowDown } from "lucide-react";
-import { Link, Navigate } from "react-router-dom";
+import { useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { FeedbackButton } from "../components/Feedback";
-import { SignInButton } from "../components/SignIn";
+import { SignInButton, SignInDialog } from "../components/SignIn";
 import { Logo } from "../components/Shell";
 import { StarryScene } from "../components/StarryScene";
 import { ThemeSwitch } from "../components/ThemeSwitch";
@@ -51,6 +52,8 @@ export default function Login() {
   const cast = useCast();
   const { user, loading } = useAuth();
 
+  const navigate = useNavigate();
+  const [libraryGate, setLibraryGate] = useState(false);
   if (!loading && user) return <Navigate to="/library" replace />;
 
   const signIn = <SignInButton />;
@@ -138,7 +141,16 @@ export default function Login() {
           ))}
         </div>
         <div className="mt-10 text-center">
-          <Link to="/explore" className="btn-outline">Browse the Library</Link>
+          {/* sign in first, then on to the Library */}
+          <button type="button" className="btn-outline" onClick={() => setLibraryGate(true)}>Browse the Library</button>
+          {libraryGate && (
+            <SignInDialog
+              start="signup"
+              intro="Make a free account to open the Library and make books of your own."
+              onClose={() => setLibraryGate(false)}
+              onSignedIn={() => navigate("/explore", { replace: true })}
+            />
+          )}
         </div>
       </section>
 

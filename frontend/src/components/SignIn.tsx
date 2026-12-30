@@ -39,10 +39,12 @@ export function SignInButton({ className = "", label = "Sign in" }: { className?
   );
 }
 
-function SignInDialog({ onClose }: { onClose: () => void }) {
+/** The sign-in dialog. `start` picks the first step, `intro` replaces that step's line, and `onSignedIn` runs
+ *  once the person is signed in (for example to send them on to the Library). */
+export function SignInDialog({ onClose, start = "signin", intro, onSignedIn }: { onClose: () => void; start?: Step; intro?: string; onSignedIn?: () => void }) {
   const { setSession, loginWithGoogle } = useAuth();
   const { theme } = useTheme();
-  const [step, setStep] = useState<Step>("signin");
+  const [step, setStep] = useState<Step>(start);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -85,7 +87,10 @@ function SignInDialog({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
-  const done = (s: Session) => setSession(s.token, s.user); // the page then moves to the library
+  const done = (s: Session) => {
+    setSession(s.token, s.user); // the page then moves to the library, unless onSignedIn sends them elsewhere
+    onSignedIn?.();
+  };
   const sent = (r: CodeSent, next: Step) => {
     setResendIn(r.resend_in);
     go(next);
@@ -123,7 +128,8 @@ function SignInDialog({ onClose }: { onClose: () => void }) {
       setCode("");
     });
 
-  const [title, sub] = TITLES[step];
+  const [title, defaultSub] = TITLES[step];
+  const sub = intro && step === start ? intro : defaultSub;
   const codeStep = step === "verify" || step === "reset-code";
   const back: Step | null = step === "verify" ? "signup" : step === "forgot" ? "signin" : step === "reset-code" ? "forgot" : step === "reset-password" ? "reset-code" : null;
   const action = { signin: "Sign in", signup: "Create account", verify: "Confirm", forgot: "Send code", "reset-code": "Continue", "reset-password": "Save and sign in" }[step];
@@ -165,7 +171,10 @@ function SignInDialog({ onClose }: { onClose: () => void }) {
                 onSuccess={async (res) => {
                   setError("");
                   try {
-                    if (res.credential) await loginWithGoogle(res.credential);
+                    if (res.credential) {
+                      await loginWithGoogle(res.credential);
+                      onSignedIn?.();
+                    }
                   } catch (e) {
                     setError((e as Error).message);
                   }
