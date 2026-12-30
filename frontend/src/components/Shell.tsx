@@ -5,6 +5,7 @@ import { startCheckout } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { StarryScene } from "./StarryScene";
 import { FeedbackButton, RatingPrompt } from "./Feedback";
+import { OfferDialog } from "./OfferDialog";
 import { ThemeSwitch } from "./ThemeSwitch";
 
 /** The mark: "Mr" set over an open book. */
@@ -46,17 +47,22 @@ const tab = ({ isActive }: { isActive: boolean }) =>
     isActive ? "bg-ink/[0.08] text-ink" : "text-muted hover:text-ink"
   }`;
 
-export function UpgradeButton({ className = "" }: { className?: string }) {
+/** Get Unlimited: first shows what it offers (OfferDialog), then checkout. With direct, where the
+ *  offer is already on screen (the plan cards), it goes straight to checkout. */
+export function UpgradeButton({ className = "", direct = false }: { className?: string; direct?: boolean }) {
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [offer, setOffer] = useState(false);
   if (user?.testing) return null; // no pricing in testing mode
   return (
     <span className="inline-flex flex-col items-end">
+      {offer && <OfferDialog onClose={() => setOffer(false)} />}
       <button
         className={`btn-primary ${className}`}
         disabled={busy}
         onClick={async () => {
+          if (!direct) return setOffer(true);
           setBusy(true);
           setError("");
           try {
