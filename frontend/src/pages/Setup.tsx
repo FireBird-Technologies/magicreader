@@ -172,8 +172,17 @@ export default function Setup() {
               <p className="notice mb-6 flex items-start gap-2">
                 <Info size={15} className="mt-0.5 shrink-0" />
                 <span>
-                  {notes.pdf_pages_without_text} of the {notes.pdf_pages} PDF pages are pictures or scans with no text in them, so they
+                  {notes.pdf_pages_without_text} of the {notes.pdf_pages} PDF pages are pictures with no readable text in them, so they
                   could not be turned into pages.
+                </span>
+              </p>
+            ) : null}
+            {notes?.pdf_pages_read_from_pictures ? (
+              <p className="notice mb-6 flex items-start gap-2">
+                <Info size={15} className="mt-0.5 shrink-0" />
+                <span>
+                  Text on {notes.pdf_pages_read_from_pictures} of the {notes.pdf_pages} PDF pages was read from pictures or scans. Skim
+                  those pages for any misread words.
                 </span>
               </p>
             ) : null}

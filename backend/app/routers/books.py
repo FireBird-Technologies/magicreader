@@ -19,7 +19,7 @@ from ..services import llm
 from ..services import elevenlabs as el
 from ..services import exports
 from ..services.illustrator import animate_page, illustrate_book, regenerate_page
-from ..services.parser import SUPPORTED, paginate, parse_document, pdf_report
+from ..services.parser import SUPPORTED, paginate, parse_document
 
 UPLOAD_PAGE_CAP = 25000  # a sanity limit for one upload; the setup step picks the pages
 log = logging.getLogger(__name__)
@@ -119,9 +119,8 @@ async def upload_book(
     db.add(book)
     db.commit()
     db.refresh(book)
-    notes = {"max_pages": page_cap(user)}
-    if Path(file.filename or "").suffix.lower() == ".pdf":
-        notes |= pdf_report(data)
+    # PDF pages read with OCR, and any with nothing readable even then
+    notes = {"max_pages": page_cap(user), **doc.notes}
     # no pages here: a huge document would be megabytes; setup reads its outline instead
     return {**book_out(book, with_pages=False), "notes": notes}
 
@@ -199,7 +198,7 @@ async def _summarize_then_make(book_id: int, level: str) -> None:
         with SessionLocal() as db:
             book = db.get(Book, book_id)
             groups = _groups(list(book.pages), fold)
-            gate = asyncio.Semaphore(4)
+            gate = asyncio.Semaphore(8)
 
             async def one(group: list[Page]) -> str:
                 text = "\n\n".join(p.text for p in group)

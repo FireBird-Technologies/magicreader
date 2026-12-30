@@ -101,7 +101,7 @@ export type Book = BookSummary & {
 
 export type Look = { id: string; name: string; hint: string; art_style: string; palette: string[]; image?: string };
 export type LookOptions = { suggested: { theme: string; art_style: string; palette: string[] }; presets: Look[] };
-export type UploadNotes = { max_pages: number; pdf_pages?: number; pdf_pages_without_text?: number };
+export type UploadNotes = { max_pages: number; pdf_pages?: number; pdf_pages_without_text?: number; pdf_pages_read_from_pictures?: number };
 
 export type VoiceSettings = {
   stability: number;
