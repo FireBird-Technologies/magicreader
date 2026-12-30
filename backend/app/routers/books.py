@@ -142,7 +142,7 @@ async def upload_book(
             raise HTTPException(402, "The free plan makes one book. Get Magicreader Unlimited to make as many as you like.")
 
     if Path(file.filename or "").suffix.lower() not in SUPPORTED:
-        raise HTTPException(400, "Upload a PDF, DOCX, TXT or Markdown file")
+        raise HTTPException(400, "Upload a PDF, DOCX, TXT or Markdown file, or a call transcript (VTT, SRT)")
     data = await file.read()
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, f"Files up to {settings.max_upload_mb} MB")

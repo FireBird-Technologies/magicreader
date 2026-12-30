@@ -61,7 +61,7 @@ export function PrivacyPolicy() {
         </p>
         <h3>Your books</h3>
         <p>
-          When you upload a PDF, DOCX, TXT or Markdown file we extract its text and store it as the pages and chapters of your book.
+          When you upload a PDF, DOCX, TXT or Markdown file, or a call transcript (VTT or SRT), we extract its text and store it as the pages and chapters of your book.
           We do not keep the original file. We also store what we make for you: the book's style and characters, illustrations,
           animated pages, narration audio, music and exports.
         </p>

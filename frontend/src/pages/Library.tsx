@@ -9,7 +9,7 @@ import { VanGoghScreen } from "../components/VanGoghLoader";
 import { api, ApiError, type Book, type BookSummary, type UploadNotes } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
-const ACCEPT = ".pdf,.docx,.txt,.md,.markdown";
+const ACCEPT = ".pdf,.docx,.txt,.md,.markdown,.vtt,.srt";
 
 export default function Library() {
   const { user, refresh } = useAuth();
@@ -144,7 +144,7 @@ export default function Library() {
             <Upload size={18} />
           </span>
           <p className="mt-5 text-lg font-medium tracking-tight">Drop a document, or click to choose one</p>
-          <p className="eyebrow mt-2">PDF · DOCX · TXT · Markdown</p>
+          <p className="eyebrow mt-2">PDF · DOCX · TXT · Markdown · Zoom transcripts (VTT, SRT)</p>
           {!user?.is_pro && <p className="mt-4 text-xs text-cobalt dark:text-sun">Free plan: one book of up to {user?.limits.free_pages} pages.</p>}
         </div>
       </div>
