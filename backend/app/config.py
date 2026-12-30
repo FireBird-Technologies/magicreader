@@ -80,5 +80,13 @@ class Settings(BaseSettings):
 
     media_dir: str = "media"
 
+    # OCR for PDF text that is only in pictures (scans, slides, figures): "glm" reads them with GLM-OCR
+    # (Z.ai layout parsing, the same key as the LLM by default), "local" with RapidOCR on this server's
+    # CPU, "off" skips them. With "glm", a picture the API cannot read falls back to RapidOCR.
+    ocr_provider: str = "glm"
+    ocr_api_url: str = "https://api.z.ai/api/paas/v4/layout_parsing"
+    ocr_api_key: str = ""  # empty: llm_api_key
+    ocr_model: str = "glm-ocr"
+
 
 settings = Settings()

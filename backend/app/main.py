@@ -40,7 +40,10 @@ _background: set[asyncio.Task] = set()
 
 @app.on_event("startup")
 async def warm_ocr() -> None:
-    # load the OCR models in the background, so the first PDF upload does not wait for them
+    # OCR on this server: load its models in the background, so the first PDF upload does not wait
+    # for them (with GLM-OCR they only load if the API ever fails)
+    if settings.ocr_provider != "local":
+        return
     task = asyncio.create_task(asyncio.to_thread(parser._ocr_engine))
     _background.add(task)
     task.add_done_callback(_background.discard)

@@ -5,7 +5,8 @@ Illustrations are filled in afterwards by services/illustrator.py.
 
 PDFs: the text layer is read directly, and anything that exists only as a picture (scanned
 pages, slides or pages exported as images, text inside figures and callouts, text turned
-into outlines) is read with OCR (RapidOCR, PP-OCR models, on the CPU). See _ocr_regions.
+into outlines) is read with OCR: GLM-OCR through the Z.ai API (several pictures at once), or
+RapidOCR on the CPU when the API is not set up or cannot read a picture. See _ocr_regions.
 """
 
 import io
@@ -14,8 +15,13 @@ import os
 import re
 import statistics
 import threading
+import base64
+import html as html_lib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ..config import settings
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +86,12 @@ def _norm(text: str) -> str:
 OCR_DPI = 150  # sharp enough for body text, quick to read
 OCR_MIN_SHARE = 0.03  # a picture smaller than this share of the page (icons, logos, rules) is not read
 OCR_MIN_SCORE = 0.6  # lines the model is less sure of are dropped
-OCR_MAX_REGIONS = 40  # per upload: the upload waits for OCR, so a long scanned book cannot stall it
+OCR_MAX_REGIONS = 40  # per upload with OCR on this server: the upload waits for it
+OCR_MAX_REGIONS_API = 100  # with GLM-OCR, which reads several pictures at once on its own servers
+OCR_API_WORKERS = 6
+OCR_API_TIMEOUT = 90
+# GLM-OCR blocks carry no font size: they take the body size, headings twice it (see _from_pdf)
+BODY_SIZE, HEADING_SIZE = -1.0, -2.0
 OCR_DET_SIDE = 960  # pictures are shrunk to this many pixels on their long side to find the text (the slow step)
 OCR_SKIP_IF_TEXT = 15  # a picture already carrying this many words of real text is not read again
 # One engine for the whole server, loaded on first use and kept: loading takes a second or two, and
@@ -156,6 +167,63 @@ def _ocr_blocks(lines, text_boxes) -> list[tuple[float, float, str]]:
     return [(b[0], statistics.median(b[2]) / 1.25, _clean(" ".join(b[3]))) for b in blocks]
 
 
+def _api_key() -> str:
+    return settings.ocr_api_key or settings.llm_api_key
+
+
+def _use_api() -> bool:
+    return settings.ocr_provider == "glm" and bool(_api_key())
+
+
+def _table_text(markup: str) -> str:
+    """An HTML table as readable lines: one row per line, cells joined with a comma."""
+    rows = []
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", markup, flags=re.S | re.I):
+        cells = [html_lib.unescape(re.sub(r"<[^>]+>", " ", c)).strip() for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, flags=re.S | re.I)]
+        cells = [" ".join(c.split()) for c in cells if c.strip()]
+        if cells:
+            rows.append(", ".join(cells) + ".")
+    return "\n".join(rows) or " ".join(html_lib.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+def _glm_blocks(png: bytes, clip, text_boxes: list) -> list[tuple[float, float, str]]:
+    """One rendered region read with GLM-OCR: (top on the page, size marker, text) per block.
+    Pictures and formulas are left out (a formula read aloud as LaTeX helps no one)."""
+    import httpx
+    import pymupdf
+
+    r = httpx.post(
+        settings.ocr_api_url,
+        headers={"Authorization": f"Bearer {_api_key()}"},
+        json={"model": settings.ocr_model, "file": "data:image/png;base64," + base64.b64encode(png).decode()},
+        timeout=OCR_API_TIMEOUT,
+    )
+    r.raise_for_status()
+    out = []
+    for element in [e for page in (r.json().get("layout_details") or []) for e in page]:
+        label, native = element.get("label", ""), element.get("native_label", "")
+        content = (element.get("content") or "").strip()
+        # it sometimes returns an empty Markdown code fence, even as a "heading" ("## ```markdown ```")
+        content = re.sub(r"```[a-zA-Z]*", "", content).strip()
+        if label not in ("text", "table") or not re.search(r"\w", content.lstrip("#")):
+            continue
+        # positions come in pixels of the picture sent (or 0 to 1): to page coordinates
+        x0, y0, x1, y1 = element.get("bbox_2d") or [0, 0, 0, 0]
+        w, h = element.get("width") or 1, element.get("height") or 1
+        if max(x0, y0, x1, y1) <= 1:
+            w = h = 1
+        box = pymupdf.Rect(clip.x0 + x0 / w * clip.width, clip.y0 + y0 / h * clip.height,
+                           clip.x0 + x1 / w * clip.width, clip.y0 + y1 / h * clip.height)
+        area = max(box.get_area(), 1)
+        if any((box & b).get_area() / area > 0.5 for b in text_boxes):
+            continue  # the page's real text already has it
+        heading = native in ("doc_title", "paragraph_title") or content.startswith("#")
+        text = _table_text(content) if label == "table" else _clean(content.lstrip("#").strip()).replace("\n", " ")
+        if text:
+            out.append((box.y0, HEADING_SIZE if heading else BODY_SIZE, text))
+    return out
+
+
 def _ocr_regions(page, text_blocks: list, words: int) -> list:
     """Where to look for text in pictures on this page: each sizeable picture, or the whole
     page when it has almost no text of its own but does have pictures or outlined drawings.
@@ -206,8 +274,9 @@ def _from_pdf(data: bytes) -> tuple[str, list[tuple[str, str]], dict]:
         pages.append(blocks)
         words = sum(len(t.split()) for _, _, t, _ in blocks)
         native_text.append(words > 0)
-        if len(jobs) < OCR_MAX_REGIONS:
-            for clip in _ocr_regions(page, counted, words)[: OCR_MAX_REGIONS - len(jobs)]:
+        cap = OCR_MAX_REGIONS_API if _use_api() else OCR_MAX_REGIONS
+        if settings.ocr_provider != "off" and len(jobs) < cap:
+            for clip in _ocr_regions(page, counted, words)[: cap - len(jobs)]:
                 scale = OCR_DPI / 72
                 png = page.get_pixmap(dpi=OCR_DPI, clip=clip).tobytes("png")
                 jobs.append((number, png, clip, scale, boxes))
@@ -215,16 +284,31 @@ def _from_pdf(data: bytes) -> tuple[str, list[tuple[str, str]], dict]:
 
     # read the pictures, and put their text where it sits on the page
     ocr_pages: set[int] = set()
-    if jobs and _ocr_engine() is not None:
-        for number, png, clip, scale, boxes in jobs:
+    results: dict[int, list] = {}  # job index -> blocks
+    if jobs and _use_api():
+        def read(i):
+            number, png, clip, scale, boxes = jobs[i]
             try:
-                found = _ocr_blocks(_ocr_lines(png, clip, scale), boxes)
+                return i, _glm_blocks(png, clip, boxes)
+            except Exception as exc:
+                log.warning("GLM-OCR could not read a picture on PDF page %s (%s); reading it here instead", number + 1, exc)
+                return i, None
+
+        with ThreadPoolExecutor(OCR_API_WORKERS) as pool:
+            results = {i: found for i, found in pool.map(read, range(len(jobs))) if found is not None}
+    left = [i for i in range(len(jobs)) if i not in results]
+    if left and _ocr_engine() is not None:
+        for i in left:
+            number, png, clip, scale, boxes = jobs[i]
+            try:
+                results[i] = _ocr_blocks(_ocr_lines(png, clip, scale), boxes)
             except Exception:
                 log.exception("OCR failed on PDF page %s", number + 1)
-                continue
-            if found:
-                ocr_pages.add(number)
-                pages[number].extend((y0, size, text, False) for y0, size, text in found)
+    for i, found in results.items():
+        if found:
+            number = jobs[i][0]
+            ocr_pages.add(number)
+            pages[number].extend((y0, size, text, False) for y0, size, text in found)
         for number in ocr_pages:
             pages[number].sort(key=lambda b: b[0])
     notes = {
@@ -251,11 +335,13 @@ def _from_pdf(data: bytes) -> tuple[str, list[tuple[str, str]], dict]:
     if not raw:
         return title, [], notes
 
-    # the body size is the size most of the words are set in
+    # the body size is the size most of the words are set in (GLM-OCR blocks have none of their own)
     weights: dict[float, int] = {}
     for size, text in raw:
-        weights[round(size, 1)] = weights.get(round(size, 1), 0) + len(text.split())
-    body_size = max(weights, key=weights.get)
+        if size > 0:
+            weights[round(size, 1)] = weights.get(round(size, 1), 0) + len(text.split())
+    body_size = max(weights, key=weights.get) if weights else 10.0
+    raw = [(body_size if size == BODY_SIZE else body_size * 2 if size == HEADING_SIZE else size, text) for size, text in raw]
 
     out: list[tuple[str, str]] = []
     for size, text in raw:

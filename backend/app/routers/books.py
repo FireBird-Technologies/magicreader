@@ -104,7 +104,8 @@ async def upload_book(
         raise HTTPException(413, f"Files up to {settings.max_upload_mb} MB")
 
     try:
-        doc = parse_document(file.filename or "document.txt", data)
+        # in a thread: reading pictures with OCR can take a while, and must not hold up other requests
+        doc = await asyncio.to_thread(parse_document, file.filename or "document.txt", data)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     # every page is kept here; the setup step picks which ones become the book (up to max_pages)
