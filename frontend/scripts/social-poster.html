@@ -1,0 +1,173 @@
+<!doctype html>
+<!--
+  The social share poster (public/og.png, 1200x630): the landing page's painting,
+  the same brushstroke flow field, swirls, moon, stars, hills and cypress as
+  StarryScene.tsx (dark theme), with the hero headline over it.
+  Regenerate: node scripts/build-poster.mjs
+-->
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: "Geist"; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Geist Mono"; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2"); }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #050b1f; }
+  #poster { position: relative; width: 1200px; height: 630px; overflow: hidden; font-family: "Geist", "Segoe UI", system-ui, sans-serif; }
+  canvas, svg.layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .vignette { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 40%, transparent 35%, rgb(0 0 10 / 0.55)); }
+  .halo { position: absolute; left: 160px; right: 160px; top: 150px; height: 340px; background: radial-gradient(closest-side, rgb(5 11 31 / 0.82), transparent); filter: blur(28px); }
+  .copy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding-bottom: 40px; color: #f0e8d2; }
+  .eyebrow { font: 500 15px/1 "Geist Mono", ui-monospace, monospace; letter-spacing: .2em; text-transform: uppercase; color: #9ca7c4;
+    border: 1px solid rgb(170 190 235 / .25); background: rgb(5 11 31 / .45); border-radius: 999px; padding: 9px 16px; }
+  h1 { margin: 26px 0 0; font-size: 92px; font-weight: 600; line-height: .98; letter-spacing: -0.04em; text-shadow: 0 4px 30px rgb(5 11 31 / .9); }
+  h1 span { background: linear-gradient(90deg, #f4c430, #f8e27a, #78aae1); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; }
+  .brand { position: absolute; left: 54px; top: 44px; display: flex; align-items: center; gap: 14px; font-size: 30px; font-weight: 600; letter-spacing: -0.02em; color: #f0e8d2; text-shadow: 0 2px 12px rgb(5 11 31 / .9); }
+  .brand img { width: 46px; height: 46px; }
+  .url { position: absolute; right: 54px; bottom: 40px; font: 500 20px/1 "Geist Mono", ui-monospace, monospace; color: #f4c430; text-shadow: 0 2px 10px rgb(5 11 31 / .9); }
+</style>
+</head>
+<body>
+<div id="poster">
+  <canvas id="sky" width="1200" height="630"></canvas>
+
+  <svg class="layer" viewBox="0 0 1200 630" aria-hidden="true">
+    <defs>
+      <filter id="brush" x="-5%" y="-20%" width="110%" height="140%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.035 0.09" numOctaves="2" seed="3" />
+        <feDisplacementMap in="SourceGraphic" scale="4" />
+      </filter>
+      <filter id="brush-strong" x="-5%" y="-10%" width="110%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.02 0.06" numOctaves="3" seed="8" />
+        <feDisplacementMap in="SourceGraphic" scale="12" />
+      </filter>
+      <radialGradient id="star">
+        <stop offset="0" stop-color="#fffbe6" /><stop offset=".09" stop-color="#fffbe6" />
+        <stop offset=".16" stop-color="#f8e27a" /><stop offset=".28" stop-color="#f4c430" stop-opacity=".55" />
+        <stop offset=".48" stop-color="#f4c430" stop-opacity=".14" /><stop offset=".68" stop-color="#f4c430" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="moon">
+        <stop offset="0" stop-color="#fff0aa" stop-opacity=".95" /><stop offset=".2" stop-color="#fff0aa" stop-opacity=".95" />
+        <stop offset=".3" stop-color="#f4c430" stop-opacity=".6" /><stop offset=".5" stop-color="#f4c430" stop-opacity=".18" />
+        <stop offset=".7" stop-color="#f4c430" stop-opacity="0" />
+      </radialGradient>
+    </defs>
+    <g id="stars"></g>
+    <!-- moon, top right, as on the landing page -->
+    <g transform="translate(1040 120)">
+      <circle r="120" fill="url(#moon)" />
+      <circle r="90" fill="none" stroke="#f4c430" stroke-opacity=".45" stroke-width="3" stroke-dasharray="10 7" />
+      <circle r="110" fill="none" stroke="#f8e27a" stroke-opacity=".35" stroke-width="2" stroke-dasharray="2 6" />
+      <circle r="40" fill="#ffe680" style="filter: drop-shadow(0 0 22px #f4c430)" />
+      <circle cx="26" cy="-10" r="40" fill="#0a1845" />
+    </g>
+  </svg>
+
+  <!-- hills and village (Hills in StarryScene.tsx, night colours) -->
+  <svg class="layer" viewBox="0 0 1440 360" preserveAspectRatio="none" style="top:auto;height:38%;bottom:0" aria-hidden="true">
+    <g filter="url(#brush-strong)">
+      <path d="M0,170 C160,120 300,150 430,118 C580,82 690,140 820,120 C980,95 1110,60 1260,92 C1350,110 1400,104 1440,98 L1440,360 L0,360Z" fill="#0b1a45" />
+      <path d="M0,230 C200,190 330,226 520,200 C700,176 820,232 1010,206 C1180,184 1300,214 1440,196 L1440,360 L0,360Z" fill="#071436" />
+      <g fill="#050c24">
+        <path d="M610,214 l22,-20 22,20 v26 h-44z M668,218 l18,-16 18,16 v22 h-36z M716,210 l24,-22 24,22 v30 h-48z M782,220 l18,-15 18,15 v20 h-36z" />
+        <path d="M748,188 l6,-70 6,70z" />
+      </g>
+      <g fill="#f4c430">
+        <rect x="624" y="222" width="6" height="7" rx="1" /><rect x="640" y="222" width="6" height="7" rx="1" />
+        <rect x="680" y="226" width="6" height="7" rx="1" /><rect x="728" y="220" width="6" height="7" rx="1" />
+        <rect x="750" y="222" width="6" height="7" rx="1" /><rect x="794" y="228" width="6" height="7" rx="1" />
+      </g>
+      <path d="M0,290 C240,262 420,300 700,280 C960,262 1200,296 1440,276 L1440,360 L0,360Z" fill="#040c26" />
+    </g>
+  </svg>
+
+  <!-- cypress (Cypress in StarryScene.tsx, night colours) -->
+  <svg viewBox="0 0 200 700" style="position:absolute;bottom:0;left:4%;height:86%;width:auto" aria-hidden="true">
+    <g filter="url(#brush-strong)">
+      <path d="M100,8 C78,90 60,170 66,250 C52,330 34,420 44,520 C40,590 30,650 26,700 L176,700 C168,640 160,580 158,520 C170,420 150,330 138,250 C146,170 124,90 100,8Z" fill="#04100d" />
+    </g>
+    <g id="cypress" fill="none" stroke-linecap="round" filter="url(#brush)"></g>
+  </svg>
+
+  <div class="vignette"></div>
+  <div class="halo"></div>
+
+  <div class="brand"><img src="../public/favicon.svg" alt="" />Magicreader</div>
+  <div class="url">magicreader.io</div>
+  <div class="copy">
+    <div class="eyebrow">An illustrated reading room</div>
+    <h1>Every page, painted.<br /><span>Every word, spoken.</span></h1>
+  </div>
+</div>
+
+<script>
+  // seeded, so the poster comes out the same every time
+  let seed = 7;
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // ---- the brushstroke sky: StarryScene's flow field, dark palette ----
+  const base = "#050b1f", fade = "rgba(5,11,31,0.02)";
+  const strokes = ["#08173f", "#0c2052", "#102a66", "#15347a", "#1c428f", "#2552a6", "#3a6cbd", "#0a1a48", "#06112e"];
+  const warm = ["#d9b94a", "#f4c430", "#8fb0d8", "#5d86c6"];
+  const VORTICES = [[0.52, 0.32, 0.17, 1.25], [0.3, 0.22, 0.09, -0.9], [0.74, 0.2, 0.07, 0.9], [0.16, 0.42, 0.08, 0.8]];
+  const canvas = document.getElementById("sky"), ctx = canvas.getContext("2d");
+  const w = 1200, h = 630;
+  const flow = (x, y, t) => {
+    let vx = 1, vy = 0.55 * Math.sin(x * 0.0045 + y * 0.006 + t) + 0.25 * Math.sin(y * 0.02 - t * 0.7);
+    for (const [fx, fy, fr, s] of VORTICES) {
+      const r = fr * Math.max(w, h), dx = x - fx * w, dy = y - fy * h;
+      const f = Math.exp(-(dx * dx + dy * dy) / (r * r));
+      vx += (-dy / r) * s * 2.6 * f;
+      vy += (dx / r) * s * 2.6 * f;
+    }
+    return Math.atan2(vy, vx);
+  };
+  const near = (x, y) => VORTICES.some(([fx, fy, fr]) => Math.hypot(x - fx * w, y - fy * h) < fr * Math.max(w, h) * 0.55);
+  const spawn = () => {
+    const x = rand() * w, y = rand() * h;
+    const list = near(x, y) && rand() < 0.28 ? warm : strokes;
+    return { x, y, life: 40 + rand() * 140, color: list[Math.floor(rand() * list.length)], width: 1.8 + rand() * 3.6 };
+  };
+  ctx.fillStyle = base; ctx.fillRect(0, 0, w, h); ctx.lineCap = "round";
+  const ps = Array.from({ length: 1400 }, spawn);
+  for (let frame = 0; frame < 320; frame++) {
+    const t = frame * 0.004;
+    ctx.fillStyle = fade; ctx.fillRect(0, 0, w, h);
+    ctx.globalAlpha = 0.6;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i], a = flow(p.x, p.y, t);
+      const nx = p.x + Math.cos(a) * 1.9, ny = p.y + Math.sin(a) * 1.9;
+      ctx.strokeStyle = p.color; ctx.lineWidth = p.width;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny); ctx.stroke();
+      p.x = nx; p.y = ny;
+      if (--p.life <= 0 || nx < -10 || nx > w + 10 || ny < -10 || ny > h + 10) ps[i] = spawn();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---- stars, placed as on the landing page ----
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; };
+  const starG = document.getElementById("stars");
+  [[.14, .18, 70], [.30, .10, 52], [.44, .24, 40], [.62, .12, 60], [.22, .34, 36], [.70, .34, 46], [.86, .40, 34], [.52, .44, 28]].forEach(([x, y, s]) => {
+    const g = el("g", { transform: `translate(${x * w} ${y * h})` }, starG);
+    el("circle", { r: s / 2, fill: "url(#star)" }, g);
+    el("circle", { r: s * 0.32, fill: "none", stroke: "#f4c430", "stroke-opacity": ".5", "stroke-width": 2, "stroke-dasharray": "4 3" }, g);
+    el("circle", { r: s * 0.2, fill: "none", stroke: "#fff3b0", "stroke-opacity": ".4", "stroke-width": 1 }, g);
+  });
+
+  // ---- cypress flame strokes ----
+  const cy = document.getElementById("cypress");
+  for (let i = 0; i < 16; i++) {
+    const y = 80 + i * 38, s = i % 2 ? 1 : -1;
+    el("path", { d: `M${78 - i * 1.6},${y + 30} C${100 + s * 30},${y + 6} ${100 - s * 20},${y - 20} ${110 + i},${y - 34}`, stroke: i % 3 ? "#0d2019" : "#1a3626", "stroke-width": 7 }, cy);
+  }
+
+  document.fonts.ready.then(() => document.body.setAttribute("data-ready", "1"));
+</script>
+</body>
+</html>
