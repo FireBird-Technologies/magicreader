@@ -1,11 +1,15 @@
 import { ArrowRight, BookOpen } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { api, type Book, type BookSummary } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Quill } from "../components/Quill";
 
-/** Shown once setup is done: one progress bar and Quill the mascot. The painted pages stay hidden until the book is opened. */
+/** Shown once setup is done: one progress bar and Quill the mascot. The painted pages stay hidden until the book is opened.
+ *  Most people skipped past it, so it moves on to the book by itself: after AUTO_OPEN_SECS, or sooner once every
+ *  page is painted. */
+
+const AUTO_OPEN_SECS = 20;
 
 /** A little burst of stars when a step completes. */
 function Burst() {
@@ -105,6 +109,8 @@ export default function Preparing() {
   const [book, setBook] = useState<Book | null>(null);
   const [firstBook, setFirstBook] = useState(false);
   const [surveyOpen, setSurveyOpen] = useState(true);
+  const navigate = useNavigate();
+  const [left, setLeft] = useState(AUTO_OPEN_SECS);
 
   const load = useCallback(() => api.get<Book>(`/books/${id}`).then(setBook).catch(() => {}), [id]);
   useEffect(() => {
@@ -118,6 +124,19 @@ export default function Preparing() {
     const t = setTimeout(load, 2000);
     return () => clearTimeout(t);
   }, [book, working, load]);
+
+  // on to the book by itself: a countdown, or a moment after the last page is painted
+  const finished = !!book && book.status !== "illustrating";
+  useEffect(() => {
+    if (left <= 0) return void navigate(`/book/${id}`, { replace: true });
+    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left, id, navigate]);
+  useEffect(() => {
+    if (!finished) return;
+    const t = setTimeout(() => navigate(`/book/${id}`, { replace: true }), 1500); // let the cheer show first
+    return () => clearTimeout(t);
+  }, [finished, id, navigate]);
 
   if (book?.status === "draft") return <Navigate to={`/book/${id}/setup`} replace />;
 
@@ -171,6 +190,9 @@ export default function Preparing() {
               <BookOpen size={done ? 20 : 16} /> {done ? "Open your book" : "Start reading now"} <ArrowRight size={done ? 18 : 15} />
             </Link>
             <span className="text-xs text-muted">{done ? "Press Listen and the narrator begins." : "Pictures fill in behind the words as you read."}</span>
+            <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted" aria-live="polite">
+              {done ? "Opening your book..." : `Opening your book in ${Math.max(left, 0)}s`}
+            </span>
           </div>
         </section>
 
