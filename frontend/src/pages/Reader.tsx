@@ -38,8 +38,6 @@ export default function Reader(props: Props) {
 
 /** With `shared`, it opens a book through its public link: read-only, and narration
  * plays only for pages the owner has already narrated. */
-const SIGNUP_PROMPTED = "magicreader_signup_prompted";
-
 function ReaderView({ shared = false, featured }: Props) {
   const { id = "", token = "" } = useParams();
   const navigate = useNavigate();
@@ -286,6 +284,15 @@ function ReaderView({ shared = false, featured }: Props) {
     return () => clearInterval(t);
   }, [sleep, stop]);
 
+  // ---------------------------------------------------------------- sign-up prompt for visitors
+  // Someone signed out, reading a Library book or a shared link, is asked to make an account once the narrator
+  // finishes the first page (or they turn a page by hand, whichever comes first). Narration and music pause; closing
+  // the prompt carries on with the next page. Once per book opened. Signing up keeps their place (saved per book).
+  const [gate, setGate] = useState<{ resumeAt: number | null } | null>(null);
+  const asked = useRef(false);
+  const mayAsk = useRef(false);
+  mayAsk.current = !user && readOnly && !!book;
+
   // ---------------------------------------------------------------- end of a page
   useEffect(() => {
     const el = audio.current;
@@ -297,6 +304,14 @@ function ReaderView({ shared = false, featured }: Props) {
       if (sleepRef.current === "chapter" && (next >= pages.length || pages[next].chapter_index !== pages[cur].chapter_index)) {
         setSleep("off");
         return stop();
+      }
+      if (mayAsk.current && !asked.current) {
+        asked.current = true;
+        stop();
+        const more = next < pages.length;
+        if (more && p.autoTurn) setIndex(next); // turn to the next page behind the prompt
+        setGate({ resumeAt: more ? next : null });
+        return;
       }
       if (next >= pages.length) {
         stop();
@@ -364,25 +379,22 @@ function ReaderView({ shared = false, featured }: Props) {
     playFrom(safeIndex);
   };
 
-  // ---------------------------------------------------------------- sign-up prompt for visitors
-  // Someone signed out, reading a Library book or a shared link, is asked to make an account after the first page
-  // turn. The narration (and the music with it) pauses; closing the prompt carries on from the new page. Asked once
-  // per browser session. Signing up keeps their place: the reading position is saved per book.
-  const [gate, setGate] = useState<{ resume: boolean } | null>(null);
+  // a page turn by hand also opens the sign-up prompt (see "sign-up prompt for visitors" above)
   const lastIndex = useRef<number | null>(null);
   useEffect(() => {
     if (!book) return; // the saved position arriving with the book is not a page turn
     const prev = lastIndex.current;
     lastIndex.current = safeIndex;
-    if (prev === null || safeIndex <= prev || user || !readOnly || sessionStorage.getItem(SIGNUP_PROMPTED)) return;
-    sessionStorage.setItem(SIGNUP_PROMPTED, "1");
-    setGate({ resume: playing });
+    if (prev === null || safeIndex <= prev || !mayAsk.current || asked.current) return;
+    asked.current = true;
+    const resume = playing;
     stop();
+    setGate({ resumeAt: resume ? safeIndex : null });
   }, [safeIndex, book]);
   const closeGate = () => {
-    const resume = gate?.resume;
+    const at = gate?.resumeAt;
     setGate(null);
-    if (resume) playFrom(safeIndex);
+    if (at != null) playFrom(at);
   };
 
   // speed or tone changed: apply it to the page being read
