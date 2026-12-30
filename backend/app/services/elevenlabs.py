@@ -2,6 +2,7 @@
 and the Image & Video "flows" API)."""
 
 import asyncio
+import logging
 import base64
 import re
 
@@ -11,6 +12,8 @@ from ..config import settings
 
 BASE = "https://api.elevenlabs.io"
 
+
+log = logging.getLogger(__name__)
 
 class ElevenLabsError(Exception):
     def __init__(self, status: int, detail: str):
@@ -195,28 +198,72 @@ async def compose_music(prompt: str, length_ms: int) -> bytes:
 # ---------------------------------------------------------------------------
 
 
+# A dropped connection (a network blip, a VPN, the service shedding load) is not a failed job.
+# The request never left: always safe to try again.
+_UNSENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# The connection broke after the request was sent: safe to repeat for reads only.
+_BROKEN = (httpx.ReadError, httpx.ReadTimeout, httpx.WriteError, httpx.RemoteProtocolError)
+_BUSY = {429, 502, 503, 504}
+RETRIES = 6
+
+
+async def _get(client: httpx.AsyncClient, url: str, **kw) -> httpx.Response:
+    """A GET (a status check, a download), tried again on dropped connections and busy replies."""
+    delay = 1.5
+    for attempt in range(RETRIES):
+        try:
+            r = await client.get(url, **kw)
+            if r.status_code not in _BUSY or attempt == RETRIES - 1:
+                return r
+        except (_UNSENT + _BROKEN) as exc:
+            if attempt == RETRIES - 1:
+                raise
+            log.warning("ElevenLabs connection dropped (%s), trying again in %.0fs", type(exc).__name__, delay)
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 30)
+    raise AssertionError("unreachable")
+
+
 async def flow_create(client: httpx.AsyncClient, kind: str, body: dict) -> str:
-    """kind is "image" or "video". Returns the generation id. Retries on 429."""
+    """kind is "image" or "video". Returns the generation id. Retries busy replies and connections
+    that failed before the request was sent; a connection lost after sending is retried only once,
+    since the job may already have started (and been charged)."""
     delay = 2.0
-    for attempt in range(6):
-        r = await client.post(f"{BASE}/v1/flows/{kind}", headers=_headers(), json=body, timeout=60)
-        if r.status_code == 429 and attempt < 5:
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 30)
-            continue
-        _raise(r)
-        return r.json()["id"]
-    raise ElevenLabsError(429, "Rate limited by ElevenLabs")
+    sent_retry = True
+    for attempt in range(RETRIES):
+        last = attempt == RETRIES - 1
+        try:
+            r = await client.post(f"{BASE}/v1/flows/{kind}", headers=_headers(), json=body, timeout=60)
+        except _UNSENT as exc:
+            if last:
+                raise
+            log.warning("ElevenLabs %s request could not connect (%s), trying again in %.0fs", kind, type(exc).__name__, delay)
+        except _BROKEN as exc:
+            if not sent_retry or last:
+                raise
+            sent_retry = False
+            log.warning("ElevenLabs %s request lost its answer (%s), trying once more", kind, type(exc).__name__)
+        else:
+            if r.status_code not in _BUSY or last:
+                _raise(r)
+                return r.json()["id"]
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 30)
+    raise ElevenLabsError(429, "ElevenLabs is busy")
 
 
 async def flow_wait(client: httpx.AsyncClient, kind: str, generation_id: str,
-                    interval: float, timeout: float) -> dict:
-    """Poll until completed; returns the completed response (content_url, content_mime_type)."""
+                    interval: float, timeout: float, max_interval: float | None = None) -> dict:
+    """Poll until completed; returns the completed response (content_url, content_mime_type).
+    With max_interval, checks start at `interval` and grow gently up to it: a quick job (an image
+    takes a second or two) is picked up the moment it is done instead of on a fixed slow beat."""
     waited = 0.0
     while waited < timeout:
         await asyncio.sleep(interval)
         waited += interval
-        r = await client.get(f"{BASE}/v1/flows/{kind}/{generation_id}", headers=_headers(), timeout=30)
+        if max_interval:
+            interval = min(interval * 1.25, max_interval)
+        r = await _get(client, f"{BASE}/v1/flows/{kind}/{generation_id}", headers=_headers(), timeout=30)
         if r.status_code == 429:
             interval = min(interval * 2, 60)
             continue
@@ -238,8 +285,8 @@ async def generate_image(client: httpx.AsyncClient, prompt: str) -> tuple[bytes,
     if settings.elevenlabs_image_model != "gemini-2.5-flash-image":  # that one has no resolution field
         body["resolution"] = settings.elevenlabs_image_resolution
     generation_id = await flow_create(client, "image", body)
-    done = await flow_wait(client, "image", generation_id, interval=2, timeout=180)
-    data = await client.get(done["content_url"], timeout=60)
+    done = await flow_wait(client, "image", generation_id, interval=0.4, timeout=180, max_interval=2)
+    data = await _get(client, done["content_url"], timeout=60)
     data.raise_for_status()
     return data.content, done.get("content_mime_type", "image/png"), generation_id
 
@@ -257,6 +304,6 @@ async def generate_video(client: httpx.AsyncClient, prompt: str, start_frame: di
     }
     generation_id = await flow_create(client, "video", body)
     done = await flow_wait(client, "video", generation_id, interval=10, timeout=900)
-    data = await client.get(done["content_url"], timeout=180)
+    data = await _get(client, done["content_url"], timeout=180)
     data.raise_for_status()
     return data.content

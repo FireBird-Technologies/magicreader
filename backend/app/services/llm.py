@@ -26,19 +26,25 @@ FALLBACK_PALETTE = ["#1f2a44", "#e8d5b5", "#c8553d", "#588b8b", "#f2c14e"]
 
 log = logging.getLogger(__name__)
 
-Size = Literal["small", "medium", "large"]
-SIZES: tuple[Size, ...] = ("small", "medium", "large")
+Size = Literal["tiny", "small", "medium", "large"]
+SIZES: tuple[Size, ...] = ("tiny", "small", "medium", "large")
+
+# Output budgets, set here on purpose (not in the environment). A call's size comes from its input:
+# up to the input limit of a size, it gets that size's output cap. The caps include GLM-5.4's thinking,
+# so they bound how long a call can take. A scene call (about 600 to 1,700 input tokens, mostly the
+# instructions) is tiny; the story bible (the whole book condensed) is medium. A call that runs out of
+# room is retried one size up (see _run).
+INPUT_LIMIT: dict[Size, int] = {"tiny": 2000, "small": 4000, "medium": 8000}
+OUTPUT_CAP: dict[Size, int] = {"tiny": 2000, "small": 4000, "medium": 8000, "large": 12000}
+# GLM-5.4 always thinks; this is how much: "low" (the least it allows), "high" or "max" (Z.ai's default).
+REASONING_EFFORT = "low"
 
 
 def max_tokens_for(size: Size) -> int:
-    return {
-        "small": settings.llm_max_tokens_small,
-        "medium": settings.llm_max_tokens_medium,
-        "large": settings.llm_max_tokens_large,
-    }[size]
+    return OUTPUT_CAP[size]
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=4)
 def get_lm(size: Size = "medium") -> dspy.LM:
     return dspy.LM(
         settings.llm_model,
@@ -49,6 +55,8 @@ def get_lm(size: Size = "medium") -> dspy.LM:
         temperature=1.0,
         top_p=0.95,
         cache=True,
+        # GLM-5.4 always thinks; this sets how much ("low" is the least, Z.ai's default is "max")
+        extra_body={"reasoning_effort": REASONING_EFFORT},
     )
 
 
@@ -126,7 +134,7 @@ class PageScenes(dspy.Signature):
     pages: list[str] = dspy.InputField(desc="Page texts in reading order")
 
     scenes: list[str] = dspy.OutputField(
-        desc="Exactly one prompt per page, same order, each under 60 words; a scene or a technical illustration (chart, map, plan, cutaway, 3D object, diagram), whichever shows the page best"
+        desc="Exactly one prompt per page, same order, each under 40 words; a scene or a technical illustration (chart, map, plan, cutaway, 3D object, diagram), whichever shows the page best"
     )
 
 
@@ -169,9 +177,11 @@ def count_input_tokens(signature: type[dspy.Signature], inputs: dict) -> int:
 
 
 def size_for_input(tokens: int) -> Size:
-    if tokens <= settings.llm_small_input_tokens:
+    if tokens <= INPUT_LIMIT["tiny"]:
+        return "tiny"
+    if tokens <= INPUT_LIMIT["small"]:
         return "small"
-    if tokens <= settings.llm_medium_input_tokens:
+    if tokens <= INPUT_LIMIT["medium"]:
         return "medium"
     return "large"
 
@@ -340,9 +350,9 @@ def write_scenes(
         story=story or "unknown",
         recurring_elements=recurring or "none",
         chapter_title=chapter_title,
-        chapter=chapter[:5000] or "unknown",
+        chapter=chapter[:1500] or "unknown",
         previous_scene=previous_scene or "none",
-        pages=[p[:900] for p in pages],
+        pages=[p[:600] for p in pages],
     )
     scenes = [s.strip() for s in (result.scenes or []) if isinstance(s, str) and s.strip()]
     # Models sometimes return one too few or too many: pad or trim to match.

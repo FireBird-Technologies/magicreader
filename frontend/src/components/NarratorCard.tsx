@@ -2,10 +2,12 @@ import { Check, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { HouseVoice } from "../lib/api";
 import { api } from "../lib/api";
+// The house narrators, built in so the cast always shows, even before (or without) the API. A copy of the public
+// fields of backend/app/narrators.json; the API's answer, when it comes, updates it.
+import builtIn from "../narrators.json";
 
 let castRequest: Promise<HouseVoice[]> | null = null;
 
-/** The house narrators (public, fetched once per page load). */
 function shuffle<T>(items: T[]): T[] {
   const out = [...items];
   for (let i = out.length - 1; i > 0; i--) {
@@ -15,13 +17,22 @@ function shuffle<T>(items: T[]): T[] {
   return out;
 }
 
+// a fresh order on each visit (Fisher-Yates), kept for the rest of it
+const order = shuffle((builtIn as HouseVoice[]).map((v) => v.voice_id));
+const inOrder = (voices: HouseVoice[]) =>
+  [...voices].sort((a, b) => (order.indexOf(a.voice_id) + 1 || 99) - (order.indexOf(b.voice_id) + 1 || 99));
+let latest: HouseVoice[] = inOrder(builtIn as HouseVoice[]);
+
+/** The house narrators: shown at once from the built-in list, then refreshed from the API (once per page load). */
 export function useCast() {
-  const [cast, setCast] = useState<HouseVoice[]>([]);
+  const [cast, setCast] = useState<HouseVoice[]>(latest);
   useEffect(() => {
-    // a fresh order on each visit (Fisher-Yates), kept for the rest of it
-    castRequest ??= api.get<HouseVoice[]>("/voices/narrators").then(shuffle).catch(() => {
-      castRequest = null;
-      return [];
+    castRequest ??= api.get<HouseVoice[]>("/voices/narrators").then((voices) => {
+      if (voices.length) latest = inOrder(voices);
+      return latest;
+    }).catch(() => {
+      castRequest = null; // try again on the next page that needs it
+      return latest;
     });
     castRequest.then(setCast);
   }, []);

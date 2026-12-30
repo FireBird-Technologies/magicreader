@@ -20,6 +20,9 @@ stripe>=10.0.0
 
 # Document extraction
 PyMuPDF>=1.24.0
+# OCR for text that is only in pictures (scans, slides, figures): PP-OCR models, bundled, on the CPU
+rapidocr==3.10.1
+onnxruntime==1.32.0
 python-docx>=1.1.0
 boto3>=1.35
 imageio-ffmpeg>=0.5

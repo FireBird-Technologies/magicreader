@@ -11,17 +11,10 @@ class Settings(BaseSettings):
 
     google_client_id: str = ""
 
-    # GLM-5.4 always thinks (cannot be disabled), so leave room for reasoning tokens.
+    # The one LLM. Its output budgets and thinking level are set in code (services/llm.py), not here.
     llm_model: str = "openai/glm-5.4"
     llm_api_base: str | None = "https://api.z.ai/api/paas/v4/"
     llm_api_key: str = ""
-    # Output budgets. The size is chosen from the call's input token count:
-    # input <= llm_small_input_tokens -> small, <= llm_medium_input_tokens -> medium, else large.
-    llm_max_tokens_small: int = 8000
-    llm_max_tokens_medium: int = 16000
-    llm_max_tokens_large: int = 32000
-    llm_small_input_tokens: int = 800
-    llm_medium_input_tokens: int = 3000
 
     # Illustrations: "elevenlabs" (Image & Video API) or "fal"
     image_provider: str = "elevenlabs"
@@ -79,6 +72,19 @@ class Settings(BaseSettings):
     words_per_page: int = 170
 
     media_dir: str = "media"
+
+    # The backup painter: Z.ai's GLM-Image (the LLM's key), for a scene ElevenLabs declines or cannot paint.
+    # Empty model turns the backup off.
+    backup_image_model: str = "glm-image"
+    backup_image_url: str = "https://api.z.ai/api/paas/v4/images/generations"
+
+    # OCR for PDF text that is only in pictures (scans, slides, figures): "glm" reads them with GLM-OCR
+    # (Z.ai layout parsing, the same key as the LLM by default), "local" with RapidOCR on this server's
+    # CPU, "off" skips them. With "glm", a picture the API cannot read falls back to RapidOCR.
+    ocr_provider: str = "glm"
+    ocr_api_url: str = "https://api.z.ai/api/paas/v4/layout_parsing"
+    ocr_api_key: str = ""  # empty: llm_api_key
+    ocr_model: str = "glm-ocr"
 
 
 settings = Settings()

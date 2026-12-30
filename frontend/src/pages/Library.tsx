@@ -5,6 +5,7 @@ import { PlanOffer } from "../components/PlanOffer";
 import { UpgradeButton } from "../components/Shell";
 import { Tilt } from "../components/Tilt";
 import { Volume } from "../components/Volume";
+import { VanGoghScreen } from "../components/VanGoghLoader";
 import { api, ApiError, type Book, type BookSummary, type UploadNotes } from "../lib/api";
 import { useAuth } from "../lib/auth";
 
@@ -17,6 +18,9 @@ export default function Library() {
   const [books, setBooks] = useState<BookSummary[] | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
+  // the Van Gogh loader while a document is opened: about how long it takes, and when it is done
+  const [uploadSecs, setUploadSecs] = useState(8);
+  const [opened, setOpened] = useState(false);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -47,11 +51,18 @@ export default function Library() {
 
   const upload = async (file: File) => {
     setError(null);
+    setOpened(false);
+    // a PDF may have pictures to read with OCR, so it can take longer
+    const mb = file.size / 1024 / 1024;
+    setUploadSecs(Math.min(60, Math.round(5 + mb * (file.name.toLowerCase().endsWith(".pdf") ? 3 : 1))));
     setUploading(file.name);
     try {
       const form = new FormData();
       form.append("file", file);
       const book = await api.post<Book & { notes: UploadNotes }>("/books", form);
+      // the brush finishes its stroke, then on to setup
+      setOpened(true);
+      await new Promise((r) => setTimeout(r, 650));
       navigate(`/book/${book.id}/setup`, { state: { notes: book.notes } });
     } catch (e) {
       const err = e as ApiError;
@@ -88,11 +99,12 @@ export default function Library() {
           </button>
         )}
       </div>
-      {uploading && !firstBook && (
-        <div className="mt-4">
-          <span className="ink-line" />
-          <p className="mt-2 text-xs text-muted">Splitting "{uploading}" into chapters and pages</p>
-        </div>
+      {uploading && (
+        <VanGoghScreen
+          seconds={uploadSecs}
+          done={opened}
+          phrases={[`Opening "${uploading}"`, "Finding the chapters", "Reading every page", "Adding magic", "Almost ready"]}
+        />
       )}
       <input
         ref={input}
@@ -127,22 +139,14 @@ export default function Library() {
         style={{ ["--d" as string]: "120ms" }}
       >
         <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgb(var(--sky)/0.35),transparent_65%)] transition-transform duration-700 group-hover:scale-125" />
-        {uploading ? (
-          <div className="relative mx-auto max-w-xs">
-            <p className="font-medium">Opening "{uploading}"</p>
-            <p className="mb-4 mt-1 text-sm text-muted">Splitting it into chapters and pages</p>
-            <span className="ink-line" />
-          </div>
-        ) : (
-          <div className="relative">
-            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cobalt/20 text-ink ring-1 ring-sky/50 dark:bg-cobalt/35 transition duration-500 group-hover:scale-110">
-              <Upload size={18} />
-            </span>
-            <p className="mt-5 text-lg font-medium tracking-tight">Drop a document, or click to choose one</p>
-            <p className="eyebrow mt-2">PDF · DOCX · TXT · Markdown</p>
-            {!user?.is_pro && <p className="mt-4 text-xs text-cobalt dark:text-sun">Free plan: one book of up to {user?.limits.free_pages} pages.</p>}
-          </div>
-        )}
+        <div className="relative">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-cobalt/20 text-ink ring-1 ring-sky/50 dark:bg-cobalt/35 transition duration-500 group-hover:scale-110">
+            <Upload size={18} />
+          </span>
+          <p className="mt-5 text-lg font-medium tracking-tight">Drop a document, or click to choose one</p>
+          <p className="eyebrow mt-2">PDF · DOCX · TXT · Markdown</p>
+          {!user?.is_pro && <p className="mt-4 text-xs text-cobalt dark:text-sun">Free plan: one book of up to {user?.limits.free_pages} pages.</p>}
+        </div>
       </div>
       )}
 

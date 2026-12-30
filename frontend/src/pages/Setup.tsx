@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Info, Sparkles, Wand2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Info, Paintbrush } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { NarratorCard, useCast } from "../components/NarratorCard";
@@ -6,6 +6,7 @@ import { PagePicker, type OutlinePage } from "../components/PagePicker";
 import { PageTimeline } from "../components/PageTimeline";
 import { UpgradeButton } from "../components/Shell";
 import { api, type Book, type LookOptions, type UploadNotes, type VoiceLibrary } from "../lib/api";
+import { startSetup } from "../lib/pendingSetup";
 import { useAuth } from "../lib/auth";
 
 /**
@@ -26,14 +27,16 @@ const SUMMARIES = [
 type Summary = (typeof SUMMARIES)[number]["id"];
 
 /** A draft as setup sees it: a few numbers and the opening words of each page, for documents of any size. */
-type Outline = { id: number; title: string; status: Book["status"]; chapters: string[]; pages: OutlinePage[] };
+// ocr: the pictures in a PDF still being read on the server, first pages first (pages are added as they are read)
+type Reading = { status: "running" | "done" | "failed"; done: number; total: number; notes?: UploadNotes };
+type Outline = { id: number; title: string; status: Book["status"]; chapters: string[]; pages: OutlinePage[]; ocr?: Reading | null };
 
 const swatch = (palette: string[]) => `linear-gradient(120deg, ${(palette.length ? palette : ["#0a1a48", "#2552a6", "#f4c430"]).join(", ")})`;
 
 export default function Setup() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const notes = (useLocation().state as { notes?: UploadNotes } | null)?.notes;
+  const uploadNotes = (useLocation().state as { notes?: UploadNotes } | null)?.notes;
   const { user, refresh } = useAuth();
   const cast = useCast();
   const [book, setBook] = useState<Outline | null>(null);
@@ -42,19 +45,32 @@ export default function Setup() {
   const [step, setStep] = useState(0);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [looks, setLooks] = useState<LookOptions | null>(null);
-  const [look, setLook] = useState("suggested");
-  const [custom, setCustom] = useState("");
+  const [look, setLook] = useState("starry"); // a preset id: the first, Starry night oil, unless another is picked
   const [voices, setVoices] = useState<VoiceLibrary | null>(null);
   const [voice, setVoice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const reading = book?.ocr?.status === "running" ? book.ocr : null;
+  const notes = book?.ocr?.notes ? { ...uploadNotes, ...book.ocr.notes } as UploadNotes : uploadNotes;
   const [summary, setSummary] = useState<Summary>("none");
 
   useEffect(() => {
     api.get<Outline>(`/books/${id}/outline`).then(setBook).catch((e) => setError((e as Error).message));
-    // the look is suggested from the text while the reader is still choosing pages
+    // the presets; asking for them also starts the server reading the book for its story and characters
     api.get<LookOptions>(`/books/${id}/looks`).then(setLooks).catch(() => {});
     api.get<VoiceLibrary>("/voices").then(setVoices).catch(() => {});
   }, [id]);
+
+  // while the server reads the pictures, fetch the outline again now and then: new pages appear as they are read
+  useEffect(() => {
+    if (!reading) return;
+    const t = setTimeout(() => api.get<Outline>(`/books/${id}/outline`).then(setBook).catch(() => {}), 2500);
+    return () => clearTimeout(t);
+  }, [reading, book, id]);
+  // pages chosen to skip that no longer exist (the pages were rebuilt with more text) are forgotten
+  useEffect(() => {
+    const n = book?.pages.length ?? 0;
+    setSkipped((s) => (Array.from(s).some((i) => i >= n) ? new Set(Array.from(s).filter((i) => i < n)) : s));
+  }, [book?.pages.length]);
 
   useEffect(() => {
     if (!voice && user?.voice?.voice_id) setVoice(user.voice.voice_id);
@@ -86,6 +102,16 @@ export default function Setup() {
     return n;
   }, [pages, skipped, fold]);
 
+  // While the reader looks at the looks, the server paints their first page in the one picked
+  // (each look once), so the book's first picture is ready, or nearly, by the time setup is done.
+  // A short pause first, so clicking through the looks does not start a painting for each.
+  const firstKept = pages.find((p) => !skipped.has(p.index))?.index;
+  useEffect(() => {
+    if (step !== 1 || firstKept === undefined || !looks?.presets.some((l) => l.id === look)) return;
+    const t = setTimeout(() => api.post(`/books/${id}/preview`, { look, page: firstKept }).catch(() => {}), 700);
+    return () => clearTimeout(t);
+  }, [step, look, firstKept, looks, id]);
+
   if (book && book.status !== "draft") return <Navigate to={`/book/${id}`} replace />;
   if (error) return <p className="p-10 text-center text-sm text-ember">{error}</p>;
 
@@ -104,23 +130,20 @@ export default function Setup() {
       return n;
     });
 
-  const create = async () => {
+  // the loader opens at once; the request runs behind it (pages/Preparing.tsx waits for it)
+  const create = () => {
     setCreating(true);
     setError("");
-    try {
-      await api.post(`/books/${id}/setup`, {
+    const request = api
+      .post(`/books/${id}/setup`, {
         keep: pages.filter((p) => !skipped.has(p.index)).map((p) => p.index),
-        look: look === "custom" && !custom.trim() ? "suggested" : look,
-        custom_style: look === "custom" ? custom : null,
+        look,
         voice_id: voice,
         summary,
-      });
-      refresh();
-      navigate(`/book/${id}/preparing`);
-    } catch (e) {
-      setError((e as Error).message);
-      setCreating(false);
-    }
+      })
+      .then(() => refresh());
+    startSetup(id, request);
+    navigate(`/book/${id}/preparing`);
   };
 
   const canNext = step === 0 ? kept > 0 && final <= maxPages : true;
@@ -168,12 +191,35 @@ export default function Setup() {
             title="Which pages should be in the book?"
             sub="Skip anything you don't want illustrated or read aloud, like a contents page, notes or an index. Click a page to skip it."
           >
-            {notes?.pdf_pages_without_text ? (
+            {reading && (
+              <div className="notice mb-6 !flex-col !items-stretch !gap-0">
+                <p className="flex items-start gap-2">
+                  <Info size={15} className="mt-0.5 shrink-0" />
+                  <span>
+                    Reading the pictures in your PDF: {reading.done} of {reading.total}. The first pages are read first, and new pages
+                    appear here as they are read.
+                  </span>
+                </p>
+                <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-ink/10">
+                  <span className="block h-full rounded-full bg-sun transition-all duration-700" style={{ width: `${Math.round((reading.done / Math.max(reading.total, 1)) * 100)}%` }} />
+                </span>
+              </div>
+            )}
+            {!reading && notes?.pdf_pages_without_text ? (
               <p className="notice mb-6 flex items-start gap-2">
                 <Info size={15} className="mt-0.5 shrink-0" />
                 <span>
-                  {notes.pdf_pages_without_text} of the {notes.pdf_pages} PDF pages are pictures or scans with no text in them, so they
+                  {notes.pdf_pages_without_text} of the {notes.pdf_pages} PDF pages are pictures with no readable text in them, so they
                   could not be turned into pages.
+                </span>
+              </p>
+            ) : null}
+            {notes?.pdf_pages_read_from_pictures ? (
+              <p className="notice mb-6 flex items-start gap-2">
+                <Info size={15} className="mt-0.5 shrink-0" />
+                <span>
+                  Text on {notes.pdf_pages_read_from_pictures} of the {notes.pdf_pages} PDF pages was read from pictures or scans. Skim
+                  those pages for any misread words.
                 </span>
               </p>
             ) : null}
@@ -248,77 +294,33 @@ export default function Setup() {
         )}
 
         {step === 1 && (
-          <Step title="How should it look?" sub="We suggested a look from your document's theme. Pick it, choose another, or describe your own.">
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)]">
-              {/* suggested from the text */}
-              <button
-                onClick={() => setLook("suggested")}
-                className={`relative overflow-hidden rounded-minimal border p-6 text-left transition ${look === "suggested" ? "border-sun ring-2 ring-sun/50" : "border-line/15 hover:border-sun/50"}`}
-              >
-                <span className="absolute inset-x-0 top-0 h-28 opacity-80" style={{ background: swatch(looks?.suggested.palette ?? []) }} />
-                <span className="relative mt-16 inline-flex items-center gap-1.5 rounded-full bg-sun px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-night">
-                  <Sparkles size={11} /> Suggested for this book
-                </span>
-                {looks ? (
-                  <>
-                    <span className="relative mt-4 block text-xl font-semibold tracking-tight">{looks.suggested.theme}</span>
-                    <span className="relative mt-2 block text-sm leading-relaxed text-muted">{looks.suggested.art_style}</span>
-                  </>
-                ) : (
-                  <span className="relative mt-5 block space-y-3">
-                    <span className="block text-sm text-muted">Reading your document for its theme</span>
-                    <span className="ink-line" />
+          <Step title="How should it look?" sub="Pick a look for the pictures. Every page of the book is painted in it.">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {(looks?.presets ?? []).map((l) => (
+                <button
+                  key={l.id}
+                  onClick={() => setLook(l.id)}
+                  className={`overflow-hidden rounded-minimal border text-left transition ${look === l.id ? "border-sun ring-2 ring-sun/50" : "border-line/15 hover:-translate-y-0.5 hover:border-sun/50"}`}
+                >
+                  <span className="relative block aspect-[4/3] overflow-hidden" style={{ background: swatch(l.palette) }}>
+                    {l.image && (
+                      <img
+                        src={l.image}
+                        alt=""
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-500 hover:scale-105"
+                        onError={(e) => (e.currentTarget.style.display = "none")}
+                      />
+                    )}
                   </span>
-                )}
-              </button>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                {(looks?.presets ?? []).map((l) => (
-                  <button
-                    key={l.id}
-                    onClick={() => setLook(l.id)}
-                    className={`overflow-hidden rounded-minimal border text-left transition ${look === l.id ? "border-sun ring-2 ring-sun/50" : "border-line/15 hover:-translate-y-0.5 hover:border-sun/50"}`}
-                  >
-                    <span className="relative block aspect-[4/3] overflow-hidden" style={{ background: swatch(l.palette) }}>
-                      {l.image && (
-                        <img
-                          src={l.image}
-                          alt=""
-                          loading="lazy"
-                          className="h-full w-full object-cover transition duration-500 hover:scale-105"
-                          onError={(e) => (e.currentTarget.style.display = "none")}
-                        />
-                      )}
-                    </span>
-                    <span className="block p-3">
-                      <span className="block text-sm font-medium">{l.name}</span>
-                      <span className="block text-[11px] leading-snug text-muted">{l.hint}</span>
-                    </span>
-                  </button>
-                ))}
-                {!looks && Array.from({ length: 9 }, (_, i) => <div key={i} className="placeholder aspect-[4/3]" />)}
-              </div>
+                  <span className="block p-3">
+                    <span className="block text-sm font-medium">{l.name}</span>
+                    <span className="block text-[11px] leading-snug text-muted">{l.hint}</span>
+                  </span>
+                </button>
+              ))}
+              {!looks && Array.from({ length: 9 }, (_, i) => <div key={i} className="placeholder aspect-[4/3]" />)}
             </div>
-
-            <label
-              className={`mt-4 block rounded-minimal border p-4 transition ${look === "custom" ? "border-sun ring-2 ring-sun/50" : "border-line/15"}`}
-              onClick={() => setLook("custom")}
-            >
-              <span className="flex items-center gap-2 text-sm font-medium">
-                <Wand2 size={14} className="text-sun" /> Describe your own look
-              </span>
-              <textarea
-                value={custom}
-                onChange={(e) => {
-                  setCustom(e.target.value);
-                  setLook("custom");
-                }}
-                rows={2}
-                maxLength={400}
-                placeholder="e.g. moody 1970s film photographs, warm grain, rainy city streets"
-                className="input mt-2 resize-none text-sm"
-              />
-            </label>
           </Step>
         )}
 
@@ -361,8 +363,9 @@ export default function Setup() {
               Next: {STEPS[step + 1]} <ArrowRight size={15} />
             </button>
           ) : (
-            <button className="btn-primary" disabled={creating || !kept} onClick={create}>
-              <Sparkles size={15} /> {creating ? "Starting..." : "Create my book"}
+            <button className="btn-primary" disabled={creating || !kept || !!reading} onClick={create}>
+              <Paintbrush size={15} />{" "}
+              {reading ? `Reading pictures ${reading.done} of ${reading.total}...` : creating ? "Starting..." : "Create my book"}
             </button>
           )}
         </div>

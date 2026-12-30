@@ -1,0 +1,116 @@
+[
+  {
+    "voice_id": "VVOHqXAwXzSMfUnuI7MW",
+    "slug": "headmaster",
+    "name": "Aldous",
+    "tagline": "The ancient headmaster",
+    "preview_url": "/narrators/headmaster.mp3",
+    "portrait": "/narrators/headmaster.jpg",
+    "persona": "Has read aloud to generations of students and never once rushed an ending. Speaks slowly, smiles often, and always knows where the magic hides in a sentence.",
+    "traits": [
+      "Deep",
+      "Warm",
+      "Unhurried"
+    ],
+    "best_for": [
+      "Fantasy",
+      "Fairy tales",
+      "Bedtime stories"
+    ]
+  },
+  {
+    "voice_id": "BOlLK4vR2dN1Afo7umiz",
+    "slug": "wiseguy",
+    "name": "Dante",
+    "tagline": "The Jersey wiseguy",
+    "preview_url": "/narrators/wiseguy.mp3",
+    "portrait": "/narrators/wiseguy.jpg",
+    "persona": "Grew up above his family's deli, writes screenplays on napkins, and tells every story like it's the best thing that ever happened to him. Fast, raw and full of heart.",
+    "traits": [
+      "Raspy",
+      "Streetwise",
+      "Restless"
+    ],
+    "best_for": [
+      "Crime",
+      "Thrillers",
+      "Funny stories"
+    ]
+  },
+  {
+    "voice_id": "55jQjCPfRmFUb8dt17Ob",
+    "slug": "philosopher",
+    "name": "Everett",
+    "tagline": "The mellow philosopher",
+    "preview_url": "/narrators/philosopher.mp3",
+    "portrait": "/narrators/philosopher.jpg",
+    "persona": "Left a London lecture hall for a California hillside decades ago and never stopped wondering. Makes every page feel like a long, amused conversation about what it all means.",
+    "traits": [
+      "Mellow",
+      "Playful",
+      "Resonant"
+    ],
+    "best_for": [
+      "Non-fiction",
+      "Philosophy",
+      "Essays"
+    ]
+  },
+  {
+    "voice_id": "ZQJYqUuoRWwWagXRf02S",
+    "slug": "noir",
+    "name": "Harlan",
+    "tagline": "The midnight noir",
+    "preview_url": "/narrators/noir.mp3",
+    "portrait": "/narrators/noir.jpg",
+    "persona": "Twenty years on the night shift of a city that never sleeps. Low, slow and smoky, he can make a grocery list sound like a confession.",
+    "traits": [
+      "Smoky",
+      "Low",
+      "World-weary"
+    ],
+    "best_for": [
+      "Mystery",
+      "Noir",
+      "Horror"
+    ]
+  },
+  {
+    "voice_id": "IOElHz8i2FqYSrjnDU4z",
+    "slug": "grandmother",
+    "name": "Rosalind",
+    "tagline": "The fireside grandmother",
+    "preview_url": "/narrators/grandmother.mp3",
+    "portrait": "/narrators/grandmother.jpg",
+    "persona": "Has kept a shelf of well-loved books by the fire for fifty winters and remembers exactly where every story pauses for breath. Warm, wise and quietly funny, she makes any page feel like it was saved just for you.",
+    "traits": [
+      "Mature",
+      "Warm",
+      "Gentle"
+    ],
+    "best_for": [
+      "Classics",
+      "Family sagas",
+      "Bedtime stories"
+    ]
+  },
+  {
+    "voice_id": "MXriS0UlZTue6LonXpj3",
+    "slug": "adventurer",
+    "name": "Wren",
+    "tagline": "The wide-eyed adventurer",
+    "preview_url": "/narrators/adventurer.mp3",
+    "portrait": "/narrators/adventurer.jpg",
+    "persona": "Just back from somewhere with a backpack full of maps and a head full of questions. Bright, quick and endlessly curious, she reads like she's discovering every twist at the same moment you are.",
+    "traits": [
+      "Bright",
+      "Lively",
+      "Youthful"
+    ],
+    "best_for": [
+      "Young adult",
+      "Adventure",
+      "Romance"
+    ]
+  }
+]

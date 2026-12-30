@@ -275,6 +275,24 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
+/* The Van Gogh loader (components/VanGoghLoader.tsx): one brush stroke painted across the sky. */
+/* painted to 90% over the wait, then the last stretch once the first picture is ready */
+.vg-brush {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: vg-brush var(--paint, 15s) var(--paint-ease, linear) forwards;
+}
+.vg-brush.done {
+  animation: vg-brush-finish 0.6s ease-out forwards;
+}
+@keyframes vg-brush {
+  to { stroke-dashoffset: 0.1; }
+}
+@keyframes vg-brush-finish {
+  from { stroke-dashoffset: 0.1; }
+  to { stroke-dashoffset: 0; }
+}
+
 /* A quiet stand-in for spinners: a thin line of ink that drifts across. */
 @layer components {
   .ink-line {

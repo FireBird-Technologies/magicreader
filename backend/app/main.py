@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import settings
 from .db import Base, add_missing_columns, engine, migrate_book_ids, relax_not_null
 from .routers import auth, billing, books, feedback, shared, unsubscribe, voices
-from .services import update_emails
+from .services import parser, update_emails
 
 logging.basicConfig(level=logging.INFO)
 
@@ -36,6 +36,17 @@ app.include_router(unsubscribe.router)
 app.include_router(feedback.router)
 
 _background: set[asyncio.Task] = set()
+
+
+@app.on_event("startup")
+async def warm_ocr() -> None:
+    # OCR on this server: load its models in the background, so the first PDF upload does not wait
+    # for them (with GLM-OCR they only load if the API ever fails)
+    if settings.ocr_provider != "local":
+        return
+    task = asyncio.create_task(asyncio.to_thread(parser._ocr_engine))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
 
 
 @app.on_event("startup")

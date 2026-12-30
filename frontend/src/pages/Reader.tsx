@@ -11,6 +11,7 @@ import { DownloadMenu } from "../components/DownloadMenu";
 import { ContentsPanel, NarrationPanel, TextPanel, type Sleep } from "../components/ReaderPanels";
 import { paceFor } from "../lib/pace";
 import { FONT, TEXT_SIZE, layoutFor, useReaderPrefs, type ReaderPrefs, usePortrait } from "../lib/readerPrefs";
+import { SpeedControl } from "../components/SpeedControl";
 import { useCast } from "../components/NarratorCard";
 import { FEATURED, toBook, type FeaturedBook } from "../featured";
 import { VoiceSwirlIcon } from "../components/VGIcons";
@@ -37,6 +38,8 @@ export default function Reader(props: Props) {
 
 /** With `shared`, it opens a book through its public link: read-only, and narration
  * plays only for pages the owner has already narrated. */
+const IDLE_MS = 2500;
+
 function ReaderView({ shared = false, featured }: Props) {
   const { id = "", token = "" } = useParams();
   const navigate = useNavigate();
@@ -64,7 +67,8 @@ function ReaderView({ shared = false, featured }: Props) {
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
-  // in full screen the player tucks itself away after a few quiet seconds, and comes back on any movement
+  // in full screen the controls float over the book, like a video player's: they show on any movement and
+  // slip away after IDLE_MS without one (or when the mouse leaves the window), while the book plays
   const [idle, setIdle] = useState(false);
   const [overControls, setOverControls] = useState(false);
   useEffect(() => {
@@ -73,14 +77,20 @@ function ReaderView({ shared = false, featured }: Props) {
     const wake = () => {
       setIdle(false);
       clearTimeout(t);
-      t = window.setTimeout(() => setIdle(true), 3000);
+      t = window.setTimeout(() => setIdle(true), IDLE_MS);
+    };
+    const leave = () => {
+      clearTimeout(t);
+      setIdle(true);
     };
     wake();
     const events = ["mousemove", "pointerdown", "keydown", "touchstart", "wheel"] as const;
     events.forEach((e) => window.addEventListener(e, wake, { passive: true }));
+    document.documentElement.addEventListener("mouseleave", leave);
     return () => {
       clearTimeout(t);
       events.forEach((e) => window.removeEventListener(e, wake));
+      document.documentElement.removeEventListener("mouseleave", leave);
     };
   }, [full]);
 
@@ -488,8 +498,9 @@ function ReaderView({ shared = false, featured }: Props) {
   const ownNarrator = cast.find((n) => n.voice_id === (voices?.selected_voice_id ?? user?.voice?.voice_id));
   const narratorName = fixedNarrator?.name ?? ownNarrator?.name ?? user?.voice?.name ?? "Aldous";
   const narratorPortrait = fixedNarrator?.portrait ?? ownNarrator?.portrait;
-  // the music starts on its own, quietly, as soon as the book opens
-  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing && !audioLoading, key, musicPending, true);
+  // the music starts on its own, quietly, as the book opens, then plays and pauses with the narration
+  // (playing, not audioLoading: it keeps going while the next page loads)
+  const music = useBookMusic(book?.music_status === "ready" ? book.music_url : null, playing, key, musicPending, true);
   const inking = prefs.glow && playing && !audioLoading && timings?.page === safeIndex && !!timings.words;
   const liveWord = useLiveWord(audio.current, timings?.page === safeIndex ? timings.words : null, inking);
 
@@ -522,15 +533,21 @@ function ReaderView({ shared = false, featured }: Props) {
       <PageLayout
         layout={lay}
         portrait={portrait}
-        className={portrait ? (full ? "h-[calc(100svh-150px)]" : "h-[min(max(30rem,calc(100svh-13rem)),880px)]") : full ? "lg:h-[calc(100vh-150px)]" : "lg:h-[min(66vh,680px)]"}
+        className={portrait ? (full ? "h-[calc(100svh-48px)]" : "h-[min(max(30rem,calc(100svh-13rem)),880px)]") : full ? "lg:h-[calc(100vh-48px)]" : "lg:h-[min(66vh,680px)]"}
         art={
           <>
             <PageArt key={`${p.index}-${p.image_url}`} page={p} palette={book.palette} className="h-full w-full" />
+            {/* an animation takes a minute or two: say so, rather than showing nothing */}
+            {!ghost && p.video_status === "pending" && (
+              <span className={`${overlayBtn} pointer-events-none absolute bottom-3 z-40 !normal-case !tracking-normal ${freeSide(lay) === "right" ? "right-3" : "left-3"}`}>
+                <Clapperboard size={13} className="animate-pulse" /> Animating this page, about a minute or two
+              </span>
+            )}
             {!ghost && !readOnly && (
               <div className={`absolute top-3 z-40 flex gap-1.5 opacity-0 transition duration-300 group-hover:opacity-100 ${freeSide(lay) === "right" ? "right-3" : "left-3"}`}>
                 {p.image_status === "ready" && p.video_status !== "pending" && (
                   <button onClick={animate} title={p.video_status === "ready" ? "Animate again" : "Animate this page"} className={overlayBtn}>
-                    <Clapperboard size={13} /> Animate
+                    <Clapperboard size={13} /> {p.video_status === "failed" ? "Animation failed, try again" : "Animate"}
                   </button>
                 )}
                 {p.image_status === "moderated" && (
@@ -598,6 +615,8 @@ function ReaderView({ shared = false, featured }: Props) {
           <button className="btn-outline !px-2.5" onClick={() => go(safeIndex + 1)} disabled={safeIndex >= count - 1} aria-label="Next page">
             <ChevronRight size={16} />
           </button>
+          {/* narrator speed: opens a slider */}
+          <SpeedControl speed={prefs.speed} onChange={(speed) => updatePrefs({ speed })} className="btn-outline !min-w-[3.6rem] !justify-center !px-2.5" />
         </div>
 
         <div className="flex min-w-0 items-center gap-2.5 pr-2">
@@ -634,7 +653,7 @@ function ReaderView({ shared = false, featured }: Props) {
   );
 
   return (
-    <div ref={root} style={{ "--backdrop": prefs.backdrop } as CSSProperties} className={`mx-auto px-4 ${full && idle && playing ? "cursor-none" : ""} ${full ? "flex h-screen max-w-none flex-col justify-center gap-4 overflow-auto bg-canvas px-10 py-6" : "max-w-[1440px] pb-16 pt-6"}`}>
+    <div ref={root} style={{ "--backdrop": prefs.backdrop } as CSSProperties} className={`mx-auto px-4 ${full && idle && playing ? "cursor-none" : ""} ${full ? "relative flex h-screen max-w-none flex-col justify-center gap-4 overflow-auto bg-canvas px-10 py-6" : "max-w-[1440px] pb-16 pt-6"}`}>
       {/* title bar */}
       {!full && (
         <div className="glass rise relative z-30 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-minimal p-2 shadow-depth sm:flex-nowrap sm:gap-3">
@@ -738,7 +757,7 @@ function ReaderView({ shared = false, featured }: Props) {
           )}
 
           {/* the open book, resting on the table */}
-          <div className={`relative [perspective:2200px] ${portrait ? `mx-auto w-full ${full ? "max-w-[min(100%,calc((100svh-150px)*0.72))]" : "max-w-[640px]"}` : ""}`}>
+          <div className={`relative [perspective:2200px] ${portrait ? `mx-auto w-full ${full ? "max-w-[min(100%,calc((100svh-48px)*0.72))]" : "max-w-[640px]"}` : ""}`}>
             <div className="pointer-events-none absolute inset-x-[6%] -bottom-6 h-16 rounded-[50%] bg-black/50 blur-2xl" />
             <div
               className="relative overflow-hidden rounded-minimal shadow-float ring-1 ring-black/10"
@@ -773,21 +792,21 @@ function ReaderView({ shared = false, featured }: Props) {
             const tucked = full && idle && playing && !overControls;
             return (
               // above the panels below, so the music dropdowns open over them
-              <div className="relative z-30">
+              <div className={full ? "absolute inset-x-0 bottom-0 z-30 px-10 pb-5" : "relative z-30"}>
                 <div
                   onMouseEnter={() => setOverControls(true)}
                   onMouseLeave={() => setOverControls(false)}
                   aria-hidden={tucked || undefined}
-                  className={`space-y-2 pt-3 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                    tucked ? "pointer-events-none translate-y-6 opacity-0" : "translate-y-0 opacity-100"
-                  }`}
+                  className={`space-y-2 pt-3 transition-all ${tucked ? "duration-500" : "duration-200"} ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                    full ? "-mx-10 -mb-5 bg-gradient-to-t from-canvas via-canvas/75 to-transparent px-10 pb-5 pt-20" : ""
+                  } ${tucked ? "pointer-events-none translate-y-6 opacity-0" : "translate-y-0 opacity-100"}`}
                 >
                   {player}
                   <MusicBar music={music} />
                 </div>
                 {/* while tucked away: just a thin line of where the narrator is */}
                 {full && (
-                  <span className={`pointer-events-none absolute inset-x-0 top-3 h-0.5 overflow-hidden rounded-full bg-ink/10 transition-opacity duration-700 ${tucked ? "opacity-100" : "opacity-0"}`}>
+                  <span className={`pointer-events-none absolute inset-x-10 bottom-3 h-0.5 overflow-hidden rounded-full bg-ink/10 transition-opacity duration-700 ${tucked ? "opacity-100" : "opacity-0"}`}>
                     <span className="block h-full bg-sun/80 transition-[width] duration-300 ease-linear" style={{ width: showingTime ? `${(time.at / time.of) * 100}%` : "0%" }} />
                   </span>
                 )}

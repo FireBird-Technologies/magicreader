@@ -5,6 +5,7 @@ import { FeedbackButton } from "./components/Feedback";
 import { Logo, Shell } from "./components/Shell";
 import { StarryScene } from "./components/StarryScene";
 import { ThemeSwitch } from "./components/ThemeSwitch";
+import { UpgradeBanner } from "./components/UpgradeBanner";
 import { useAuth } from "./lib/auth";
 import BlogIndex, { BlogPostPage } from "./pages/Blog";
 import Explore, { FeaturedReader } from "./pages/Explore";
@@ -55,6 +56,8 @@ function Public({ children }: { children: ReactNode }) {
 
 export default function App() {
   return (
+    <>
+    <UpgradeBanner />
     <Routes>
       <Route path="/" element={<Login />} />
       <Route path="/library" element={<Protected><Library /></Protected>} />
@@ -71,5 +74,6 @@ export default function App() {
       <Route path="/voice" element={<Protected><VoiceStudio /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

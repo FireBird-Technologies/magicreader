@@ -18,8 +18,9 @@ from ..models import Book, Page, User, Voice
 from ..services import llm
 from ..services import elevenlabs as el
 from ..services import exports
+from ..services import illustrator
 from ..services.illustrator import animate_page, illustrate_book, regenerate_page
-from ..services.parser import SUPPORTED, paginate, parse_document, pdf_report
+from ..services.parser import SUPPORTED, paginate, parse_document
 
 UPLOAD_PAGE_CAP = 25000  # a sanity limit for one upload; the setup step picks the pages
 log = logging.getLogger(__name__)
@@ -85,6 +86,49 @@ def _own_book(db: Session, user: User, book_id: int) -> Book:
     return book
 
 
+# ---- reading the pictures in a PDF: the first few during the upload, the rest in the background
+
+OCR_FIRST = 4  # pictures read before the upload returns: the book's first ones, so it opens right
+OCR_REBUILD_EVERY = 12  # pictures read between rebuilds of the draft's pages, so new pages appear as they are read
+_reading: dict[int, dict] = {}  # book id -> {"status", "done", "total", "notes"} while its pictures are read
+_reading_tasks: dict[int, asyncio.Task] = {}
+
+
+def _replace_draft_pages(book_id: int, doc) -> None:
+    """The draft's pages again, from the document as read so far (only while it is still a draft)."""
+    drafts = paginate(doc, settings.words_per_page, UPLOAD_PAGE_CAP)
+    with SessionLocal() as db:
+        book = db.get(Book, book_id)
+        if not book or book.status != "draft" or not drafts:
+            return
+        for page in list(book.pages):
+            db.delete(page)
+        db.flush()
+        book.chapters = [c.title for c in doc.chapters]
+        book.pages = [Page(index=i, chapter_index=d.chapter_index, chapter_title=d.chapter_title, text=d.text)
+                      for i, d in enumerate(drafts)]
+        db.commit()
+
+
+async def _read_the_rest(book_id: int, filename: str, data: bytes, cache: dict) -> None:
+    state = _reading[book_id]
+    last = {"rebuilt_at": state["done"]}
+
+    def progress(done: int, total: int) -> None:
+        state.update(done=done, total=total)
+        if done - last["rebuilt_at"] >= OCR_REBUILD_EVERY and done < total:
+            last["rebuilt_at"] = done
+            _replace_draft_pages(book_id, parse_document(filename, data, ocr_limit=0, ocr_cache=cache))
+
+    try:
+        doc = await asyncio.to_thread(parse_document, filename, data, None, cache, progress)
+        await asyncio.to_thread(_replace_draft_pages, book_id, doc)
+        state.update(status="done", done=state["total"], notes=doc.notes)
+    except Exception:
+        log.exception("reading the pictures of book %s failed", book_id)
+        state["status"] = "failed"
+
+
 @router.post("")
 async def upload_book(
     background: BackgroundTasks,
@@ -104,7 +148,9 @@ async def upload_book(
         raise HTTPException(413, f"Files up to {settings.max_upload_mb} MB")
 
     try:
-        doc = parse_document(file.filename or "document.txt", data)
+        # in a thread, so other requests carry on; only the first pictures are read now, the rest after
+        cache: dict = {}
+        doc = await asyncio.to_thread(parse_document, file.filename or "document.txt", data, OCR_FIRST, cache)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     # every page is kept here; the setup step picks which ones become the book (up to max_pages)
@@ -119,9 +165,14 @@ async def upload_book(
     db.add(book)
     db.commit()
     db.refresh(book)
-    notes = {"max_pages": page_cap(user)}
-    if Path(file.filename or "").suffix.lower() == ".pdf":
-        notes |= pdf_report(data)
+    # PDF pages read with OCR, and any with nothing readable even then
+    notes = {"max_pages": page_cap(user), **doc.notes}
+    if doc.notes.get("pdf_pictures_waiting"):
+        _reading[book.id] = {"status": "running", "done": doc.notes["pdf_pictures"] - doc.notes["pdf_pictures_waiting"],
+                             "total": doc.notes["pdf_pictures"]}
+        task = asyncio.create_task(_read_the_rest(book.id, file.filename or "document.pdf", data, cache))
+        _reading_tasks[book.id] = task
+        task.add_done_callback(lambda _: _reading_tasks.pop(book.id, None))
     # no pages here: a huge document would be megabytes; setup reads its outline instead
     return {**book_out(book, with_pages=False), "notes": notes}
 
@@ -139,7 +190,9 @@ def _renumber(book: Book, pages: list[Page]) -> None:
 
 
 def _suggest_look(db: Session, book: Book) -> dict:
-    """The look the book's own text suggests, designed once and kept on the book."""
+    """The book's story bible, designed once from its text and kept on the book: the story, the
+    fixed looks of its characters and places, a music prompt, and an art style and palette (which
+    a preset chosen in setup replaces)."""
     if not book.theme:
         # the whole document, condensed, so the characters and story come from all of it
         document = llm.digest(llm.chapter_sections([(p.chapter_title, p.text) for p in book.pages]))
@@ -157,12 +210,46 @@ def _suggest_look(db: Session, book: Book) -> dict:
     return {"theme": book.theme, "art_style": book.art_style, "palette": book.palette}
 
 
+# the story bible being designed in the background for a draft, by book id (see looks below)
+_designs: dict[int, asyncio.Task] = {}
+
+
+def _design_in_background(book_id: int) -> None:
+    with SessionLocal() as db:
+        book = db.get(Book, book_id)
+        if book:
+            _suggest_look(db, book)
+
+
 @router.get("/{book_id}/looks")
 async def looks(book_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Illustration looks for a draft: the one its text suggests, and the presets."""
+    """The illustration presets for a draft, at once. Reading the book for its story, characters
+    and music starts here in the background, so it is ready by the time setup is finished."""
     book = _own_book(db, user, book_id)
-    suggested = await asyncio.to_thread(_suggest_look, db, book)
-    return {"suggested": suggested, "presets": PRESETS}
+    if not book.theme and book_id not in _designs:
+        task = asyncio.create_task(asyncio.to_thread(_design_in_background, book_id))
+        _designs[book_id] = task
+        task.add_done_callback(lambda _: _designs.pop(book_id, None))
+    return {"presets": PRESETS}
+
+
+class PreviewIn(BaseModel):
+    look: str  # a preset id
+    page: int  # the index of the first page the reader is keeping
+
+
+@router.post("/{book_id}/preview")
+async def preview_first_page(book_id: int, body: PreviewIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Start painting the first page in a look the reader is looking at, so its picture is ready by
+    the time setup is done. Returns at once; each look is painted at most once per page."""
+    book = _own_book(db, user, book_id)
+    if book.status != "draft" or body.look not in LOOKS:
+        return {"started": False}
+    page = next((p for p in book.pages if p.index == body.page), None)
+    if page is None:
+        return {"started": False}
+    illustrator.start_preview(page.id, page.chapter_title, page.text, book.recurring_elements or "", LOOKS[body.look]["art_style"])
+    return {"started": True}
 
 
 class SetupIn(BaseModel):
@@ -199,7 +286,7 @@ async def _summarize_then_make(book_id: int, level: str) -> None:
         with SessionLocal() as db:
             book = db.get(Book, book_id)
             groups = _groups(list(book.pages), fold)
-            gate = asyncio.Semaphore(4)
+            gate = asyncio.Semaphore(8)
 
             async def one(group: list[Page]) -> str:
                 text = "\n\n".join(p.text for p in group)
@@ -246,6 +333,18 @@ async def setup_book(
         if not has_paid_plan(user):
             raise HTTPException(402, f"Free books have up to {cap} pages. Keep {cap}, or get Magicreader Unlimited for up to {settings.max_pages}.")
         raise HTTPException(400, f"A book can have up to {cap} pages. Skip {final - cap} more, or summarize more strongly.")
+    # pictures still being read: wait, so the pages kept are the final ones
+    if (reading := _reading_tasks.get(book.id)) is not None:
+        await reading
+        db.expire(book)  # its pages were replaced: load them again
+
+    # the story bible: wait for the one started in the background, or design it now
+    if (design := _designs.get(book.id)) is not None:
+        try:
+            await design
+        except Exception:
+            log.exception("story design failed for %s; trying again", book.id)
+        db.refresh(book)
     await asyncio.to_thread(_suggest_look, db, book)
 
     # drop skipped pages, then number what is left (and its chapters) from the start
@@ -303,6 +402,8 @@ def book_outline(book_id: int, user: User = Depends(get_current_user), db: Sessi
         "status": book.status,
         "chapters": book.chapters or [],
         "pages": [[len(t.split()), c, t[:SNIPPET]] for _, c, t in rows],
+        # the pictures in a PDF being read in the background: setup shows the progress and the pages as they come
+        "ocr": _reading.get(book.id),
     }
 
 

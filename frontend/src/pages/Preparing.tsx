@@ -1,195 +1,110 @@
-import { ArrowRight, BookOpen } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
-import { api, type Book, type BookSummary } from "../lib/api";
-import { useAuth } from "../lib/auth";
-import { Quill } from "../components/Quill";
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { api, type Book } from "../lib/api";
+import { clearSetup, pendingSetup } from "../lib/pendingSetup";
+import { VanGoghScreen } from "../components/VanGoghLoader";
 
-/** Shown once setup is done: one progress bar and Quill the mascot. The painted pages stay hidden until the book is opened. */
-
-/** A little burst of stars when a step completes. */
-function Burst() {
-  return (
-    <span className="pointer-events-none absolute inset-0" aria-hidden>
-      {Array.from({ length: 8 }, (_, i) => (
-        <span
-          key={i}
-          className="burst-star absolute left-1/2 top-1/2 h-1.5 w-1.5 rounded-full bg-sun"
-          style={{ ["--a" as string]: `${i * 45}deg` }}
-        />
-      ))}
-    </span>
-  );
-}
-
-// ------------------------------------------------------------------ survey
-
-const QUESTIONS = [
-  { key: "found_us", q: "How did you find Magicreader?", options: ["Google search", "Social media", "A friend", "YouTube", "An AI assistant"] },
-  { key: "creating", q: "What are you hoping to create?", options: ["Stories for children", "My own writing", "Study notes", "Work documents", "Audiobooks for me"] },
-  { key: "audience", q: "Who will be listening?", options: ["Just me", "My kids", "My students", "My team or clients", "Readers or fans"] },
-] as const;
-
-function Survey({ onDone }: { onDone: () => void }) {
-  const [i, setI] = useState(0);
-  const [other, setOther] = useState("");
-  const [thanks, setThanks] = useState(false);
-  const q = QUESTIONS[i];
-
-  const answer = (value: string) => {
-    api.post("/me/survey", { [q.key]: value }).catch(() => {});
-    setOther("");
-    setThanks(true);
-    setTimeout(() => {
-      setThanks(false);
-      if (i + 1 < QUESTIONS.length) setI(i + 1);
-      else onDone();
-    }, 900);
-  };
-
-  return (
-    <div className="card relative overflow-hidden p-5">
-      <div className="flex items-center justify-between">
-        <p className="eyebrow">While you wait · {i + 1} of {QUESTIONS.length}</p>
-        <button className="text-xs text-muted hover:text-ink" onClick={onDone}>
-          Skip
-        </button>
-      </div>
-      <div className="mt-1 flex gap-1">
-        {QUESTIONS.map((_, k) => (
-          <span key={k} className={`h-1 flex-1 rounded-full transition-colors duration-500 ${k < i || (k === i && thanks) ? "bg-sun" : "bg-ink/15"}`} />
-        ))}
-      </div>
-      {thanks ? (
-        <p key={`t${i}`} className="step-cheer relative mt-6 py-6 text-center font-medium">
-          <Burst />
-          {i + 1 < QUESTIONS.length ? "Thank you! One more..." : "Thank you, that really helps."}
-        </p>
-      ) : (
-        <div key={i} className="animate-fade-in">
-          <p className="mt-4 font-semibold tracking-tight">{q.q}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {q.options.map((o) => (
-              <button
-                key={o}
-                onClick={() => answer(o)}
-                className="rounded-full border border-line/20 px-3 py-1.5 text-sm transition hover:-translate-y-0.5 hover:border-sun hover:bg-sun/15"
-              >
-                {o}
-              </button>
-            ))}
-          </div>
-          <form
-            className="mt-3 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (other.trim()) answer(other.trim());
-            }}
-          >
-            <input className="input !py-1.5 text-sm" placeholder="Something else..." value={other} maxLength={200} onChange={(e) => setOther(e.target.value)} />
-            <button className="btn-outline !py-1.5 text-sm" disabled={!other.trim()}>
-              Send
-            </button>
-          </form>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ page
+/**
+ * Shown the moment the reader finishes setup: nothing but a wide Van Gogh loader. Behind it the
+ * server paints (the first page first, often already started during the look step), narrates and
+ * composes the music, all at once, and this screen loads the first pictures as they arrive. It
+ * stays for at least WAIT_SECS and until the first page's picture is ready and loaded, so the
+ * book always opens on a painted page (at most MAX_WAIT_SECS, in case painting is stuck).
+ */
+const WAIT_SECS = 15;
+const PHRASES = ["Painting your book", "Adding magic", "Mixing the colours", "Teaching the narrator your story", "Composing the music"];
+const MAX_WAIT_SECS = 90;
+const PRELOAD = 3; // pictures of the first pages to have loaded before the book opens
 
 export default function Preparing() {
   const { id = "" } = useParams();
-  const { user, refresh } = useAuth();
+  const navigate = useNavigate();
+  const [setupDone, setSetupDone] = useState(() => !pendingSetup(id));
+  const [error, setError] = useState("");
   const [book, setBook] = useState<Book | null>(null);
-  const [firstBook, setFirstBook] = useState(false);
-  const [surveyOpen, setSurveyOpen] = useState(true);
+  const [timeUp, setTimeUp] = useState(false);
+  const [tooLong, setTooLong] = useState(false);
+  const [firstLoaded, setFirstLoaded] = useState(false);
+  const loaded = useRef(new Set<string>());
 
-  const load = useCallback(() => api.get<Book>(`/books/${id}`).then(setBook).catch(() => {}), [id]);
+  // the setup request started on the last setup step
   useEffect(() => {
-    load();
-    api.get<BookSummary[]>("/books").then((b) => setFirstBook(b.length === 1)).catch(() => {});
-  }, [load]);
+    const request = pendingSetup(id);
+    if (!request) return;
+    let live = true;
+    request
+      .then(() => live && setSetupDone(true))
+      .catch((e: Error) => live && setError(e.message || "Something went wrong"))
+      .finally(() => clearSetup(id));
+    return () => {
+      live = false;
+    };
+  }, [id]);
 
-  const working = !book || book.status === "illustrating" || book.music_status === "pending";
+  // once it is made, follow the painting and load the first pictures
   useEffect(() => {
-    if (!working) return;
-    const t = setTimeout(load, 2000);
+    if (!setupDone || error) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = () =>
+      api
+        .get<Book>(`/books/${id}`)
+        .then((b) => {
+          if (!live) return;
+          setBook(b);
+          b.pages.slice(0, PRELOAD).forEach((p, i) => {
+            if (p.image_status === "ready" && p.image_url && !loaded.current.has(p.image_url)) {
+              loaded.current.add(p.image_url);
+              const img = new Image();
+              if (i === 0) img.onload = img.onerror = () => live && setFirstLoaded(true);
+              img.src = p.image_url;
+            }
+            // a first page that could not be painted opens as it is, rather than keeping the reader waiting
+            if (i === 0 && p.image_status !== "pending" && p.image_status !== "ready") setFirstLoaded(true);
+          });
+          timer = setTimeout(poll, 1500);
+        })
+        .catch(() => live && (timer = setTimeout(poll, 3000)));
+    poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [setupDone, error, id]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setTimeUp(true), WAIT_SECS * 1000);
+    const cap = setTimeout(() => setTooLong(true), MAX_WAIT_SECS * 1000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(cap);
+    };
+  }, []);
+
+  // open the book once the wait is over and its first picture is in (the brush finishes first)
+  const ready = timeUp && setupDone && !error && (firstLoaded || tooLong);
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(() => navigate(`/book/${id}`, { replace: true }), 700);
     return () => clearTimeout(t);
-  }, [book, working, load]);
+  }, [ready, id, navigate]);
 
-  if (book?.status === "draft") return <Navigate to={`/book/${id}/setup`} replace />;
+  // arriving here without a setup (a reload, an old link) on a book still in draft: back to setup
+  if (book?.status === "draft" && !pendingSetup(id)) return <Navigate to={`/book/${id}/setup`} replace />;
 
-  const pages = book?.pages ?? [];
-  const painted = pages.filter((p) => p.image_status !== "pending").length;
-  const done = !!book && book.status !== "illustrating";
-  const pct = pages.length ? Math.round((painted / pages.length) * 100) : 0;
-  const status = !book
-    ? "\u00a0"
-    : done
-      ? "Every page is painted."
-      : painted === 0
-        ? `Setting up ${book.theme ? `"${book.theme}"` : "your book"} and painting the first page`
-        : `Painting page ${Math.min(painted + 1, pages.length)} of ${pages.length}`;
-
-  return (
-    <div className="mx-auto max-w-6xl px-4 pb-24 pt-10">
-      <div className="rise flex flex-wrap items-end justify-between gap-6">
-        <div className="min-w-0">
-          <span className="eyebrow">Your new book</span>
-          <h1 className="mt-3 truncate text-4xl font-semibold tracking-[-0.03em]">{book?.title ?? "\u00a0"}</h1>
-          <p className="mt-2 text-muted">A little magic is going into every page. You can start reading now.</p>
+  if (error) {
+    return (
+      <div className="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-canvas px-4">
+        <div className="max-w-md text-center text-ink">
+          <p className="text-lg font-semibold">The book could not be made</p>
+          <p className="mt-2 text-sm text-muted">{error}</p>
+          <Link to={`/book/${id}/setup`} className="btn-primary mt-6 inline-flex">
+            <ArrowLeft size={15} /> Back to setup
+          </Link>
         </div>
-        <Link to={`/book/${id}`} className="btn-primary">
-          <BookOpen size={15} /> Open the book <ArrowRight size={14} />
-        </Link>
       </div>
-
-      <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="card p-6 shadow-lift">
-          <div className="flex items-baseline justify-between gap-4">
-            <p key={done ? "done" : "work"} className={`relative font-medium ${done ? "step-cheer" : ""}`}>
-              {done && <Burst />}
-              {status}
-            </p>
-            <span className="font-mono text-xs text-muted">{pct}%</span>
-          </div>
-          <span className="mt-3 block h-1.5 overflow-hidden rounded-full bg-ink/10">
-            <span className="block h-full rounded-full bg-sun transition-all duration-1000 ease-out" style={{ width: `${Math.max(pct, book ? 3 : 0)}%` }} />
-          </span>
-          {book?.music_status === "pending" && <p className="mt-2 text-xs text-muted">Its music theme is being composed too.</p>}
-
-          <Quill done={done} />
-
-          {/* the way in, right where Quill is talking: larger and lit once the book is finished */}
-          <div className="mt-6 flex flex-col items-center gap-2">
-            <Link
-              to={`/book/${id}`}
-              className={`btn-primary transition-all duration-500 ${done ? "step-cheer !px-8 !py-4 text-lg shadow-[0_0_48px_rgb(var(--sun)/0.5)]" : "!px-6 !py-3"}`}
-            >
-              <BookOpen size={done ? 20 : 16} /> {done ? "Open your book" : "Start reading now"} <ArrowRight size={done ? 18 : 15} />
-            </Link>
-            <span className="text-xs text-muted">{done ? "Press Listen and the narrator begins." : "Pictures fill in behind the words as you read."}</span>
-          </div>
-        </section>
-
-        <aside className="space-y-6">
-          {firstBook && user && !user.survey_done && surveyOpen ? (
-            <Survey
-              onDone={() => {
-                setSurveyOpen(false);
-                refresh();
-              }}
-            />
-          ) : (
-            <div className="card p-5 text-sm text-muted">
-              <p className="font-medium text-ink">While you wait</p>
-              <p className="mt-2">Open the book and press Listen: the narration starts straight away, and pictures fill in behind the words.</p>
-            </div>
-          )}
-        </aside>
-      </div>
-    </div>
-  );
+    );
+  }
+  return <VanGoghScreen seconds={WAIT_SECS} done={ready} phrases={PHRASES} slowStart />;
 }
