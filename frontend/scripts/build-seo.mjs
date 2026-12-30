@@ -39,11 +39,15 @@ function page({ path, title, description, body, jsonLd, type = "website" }) {
     `<meta property="og:title" content="${esc(title)}" />`,
     `<meta property="og:description" content="${esc(description)}" />`,
     `<meta property="og:url" content="${url}" />`,
+    `<meta property="og:image" content="${SITE}/og.png" />`,
+    `<meta property="og:image:width" content="1200" />`,
+    `<meta property="og:image:height" content="630" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:image" content="${SITE}/og.png" />`,
     ...jsonLd.map((j) => `<script type="application/ld+json">${JSON.stringify(j).replace(/</g, "\\u003c")}</script>`),
   ].join("\n    ");
   // the shell's own description is the home page's; each page gets its own
-  let html = shell.replace(/<meta name="description"[^>]*>\s*/g, "").replace(/<title>[\s\S]*?<\/title>/, () => head);
+  let html = shell.replace(/<meta (?:name="description"|property="og:[^"]*"|name="twitter:[^"]*")[^>]*>\s*/g, "").replace(/<title>[\s\S]*?<\/title>/, () => head);
   html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`);
   const file = join(dist, path, "index.html");
   mkdirSync(dirname(file), { recursive: true });
