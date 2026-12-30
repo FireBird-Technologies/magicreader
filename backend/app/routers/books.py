@@ -139,7 +139,9 @@ def _renumber(book: Book, pages: list[Page]) -> None:
 
 
 def _suggest_look(db: Session, book: Book) -> dict:
-    """The look the book's own text suggests, designed once and kept on the book."""
+    """The book's story bible, designed once from its text and kept on the book: the story, the
+    fixed looks of its characters and places, a music prompt, and an art style and palette (which
+    a preset chosen in setup replaces)."""
     if not book.theme:
         # the whole document, condensed, so the characters and story come from all of it
         document = llm.digest(llm.chapter_sections([(p.chapter_title, p.text) for p in book.pages]))
@@ -157,12 +159,27 @@ def _suggest_look(db: Session, book: Book) -> dict:
     return {"theme": book.theme, "art_style": book.art_style, "palette": book.palette}
 
 
+# the story bible being designed in the background for a draft, by book id (see looks below)
+_designs: dict[int, asyncio.Task] = {}
+
+
+def _design_in_background(book_id: int) -> None:
+    with SessionLocal() as db:
+        book = db.get(Book, book_id)
+        if book:
+            _suggest_look(db, book)
+
+
 @router.get("/{book_id}/looks")
 async def looks(book_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Illustration looks for a draft: the one its text suggests, and the presets."""
+    """The illustration presets for a draft, at once. Reading the book for its story, characters
+    and music starts here in the background, so it is ready by the time setup is finished."""
     book = _own_book(db, user, book_id)
-    suggested = await asyncio.to_thread(_suggest_look, db, book)
-    return {"suggested": suggested, "presets": PRESETS}
+    if not book.theme and book_id not in _designs:
+        task = asyncio.create_task(asyncio.to_thread(_design_in_background, book_id))
+        _designs[book_id] = task
+        task.add_done_callback(lambda _: _designs.pop(book_id, None))
+    return {"presets": PRESETS}
 
 
 class SetupIn(BaseModel):
@@ -246,6 +263,13 @@ async def setup_book(
         if not has_paid_plan(user):
             raise HTTPException(402, f"Free books have up to {cap} pages. Keep {cap}, or get Magicreader Unlimited for up to {settings.max_pages}.")
         raise HTTPException(400, f"A book can have up to {cap} pages. Skip {final - cap} more, or summarize more strongly.")
+    # the story bible: wait for the one started in the background, or design it now
+    if (design := _designs.get(book.id)) is not None:
+        try:
+            await design
+        except Exception:
+            log.exception("story design failed for %s; trying again", book.id)
+        db.refresh(book)
     await asyncio.to_thread(_suggest_look, db, book)
 
     # drop skipped pages, then number what is left (and its chapters) from the start

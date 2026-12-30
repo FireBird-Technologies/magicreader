@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Info, Sparkles, Wand2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Info, Sparkles } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { NarratorCard, useCast } from "../components/NarratorCard";
@@ -43,8 +43,7 @@ export default function Setup() {
   const [step, setStep] = useState(0);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [looks, setLooks] = useState<LookOptions | null>(null);
-  const [look, setLook] = useState("suggested");
-  const [custom, setCustom] = useState("");
+  const [look, setLook] = useState("starry"); // a preset id: the first, Starry night oil, unless another is picked
   const [voices, setVoices] = useState<VoiceLibrary | null>(null);
   const [voice, setVoice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -52,7 +51,7 @@ export default function Setup() {
 
   useEffect(() => {
     api.get<Outline>(`/books/${id}/outline`).then(setBook).catch((e) => setError((e as Error).message));
-    // the look is suggested from the text while the reader is still choosing pages
+    // the presets; asking for them also starts the server reading the book for its story and characters
     api.get<LookOptions>(`/books/${id}/looks`).then(setLooks).catch(() => {});
     api.get<VoiceLibrary>("/voices").then(setVoices).catch(() => {});
   }, [id]);
@@ -112,8 +111,7 @@ export default function Setup() {
     const request = api
       .post(`/books/${id}/setup`, {
         keep: pages.filter((p) => !skipped.has(p.index)).map((p) => p.index),
-        look: look === "custom" && !custom.trim() ? "suggested" : look,
-        custom_style: look === "custom" ? custom : null,
+        look,
         voice_id: voice,
         summary,
       })
@@ -256,77 +254,33 @@ export default function Setup() {
         )}
 
         {step === 1 && (
-          <Step title="How should it look?" sub="We suggested a look from your document's theme. Pick it, choose another, or describe your own.">
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,2fr)]">
-              {/* suggested from the text */}
-              <button
-                onClick={() => setLook("suggested")}
-                className={`relative overflow-hidden rounded-minimal border p-6 text-left transition ${look === "suggested" ? "border-sun ring-2 ring-sun/50" : "border-line/15 hover:border-sun/50"}`}
-              >
-                <span className="absolute inset-x-0 top-0 h-28 opacity-80" style={{ background: swatch(looks?.suggested.palette ?? []) }} />
-                <span className="relative mt-16 inline-flex items-center gap-1.5 rounded-full bg-sun px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] text-night">
-                  <Sparkles size={11} /> Suggested for this book
-                </span>
-                {looks ? (
-                  <>
-                    <span className="relative mt-4 block text-xl font-semibold tracking-tight">{looks.suggested.theme}</span>
-                    <span className="relative mt-2 block text-sm leading-relaxed text-muted">{looks.suggested.art_style}</span>
-                  </>
-                ) : (
-                  <span className="relative mt-5 block space-y-3">
-                    <span className="block text-sm text-muted">Reading your document for its theme</span>
-                    <span className="ink-line" />
+          <Step title="How should it look?" sub="Pick a look for the pictures. Every page of the book is painted in it.">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {(looks?.presets ?? []).map((l) => (
+                <button
+                  key={l.id}
+                  onClick={() => setLook(l.id)}
+                  className={`overflow-hidden rounded-minimal border text-left transition ${look === l.id ? "border-sun ring-2 ring-sun/50" : "border-line/15 hover:-translate-y-0.5 hover:border-sun/50"}`}
+                >
+                  <span className="relative block aspect-[4/3] overflow-hidden" style={{ background: swatch(l.palette) }}>
+                    {l.image && (
+                      <img
+                        src={l.image}
+                        alt=""
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-500 hover:scale-105"
+                        onError={(e) => (e.currentTarget.style.display = "none")}
+                      />
+                    )}
                   </span>
-                )}
-              </button>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                {(looks?.presets ?? []).map((l) => (
-                  <button
-                    key={l.id}
-                    onClick={() => setLook(l.id)}
-                    className={`overflow-hidden rounded-minimal border text-left transition ${look === l.id ? "border-sun ring-2 ring-sun/50" : "border-line/15 hover:-translate-y-0.5 hover:border-sun/50"}`}
-                  >
-                    <span className="relative block aspect-[4/3] overflow-hidden" style={{ background: swatch(l.palette) }}>
-                      {l.image && (
-                        <img
-                          src={l.image}
-                          alt=""
-                          loading="lazy"
-                          className="h-full w-full object-cover transition duration-500 hover:scale-105"
-                          onError={(e) => (e.currentTarget.style.display = "none")}
-                        />
-                      )}
-                    </span>
-                    <span className="block p-3">
-                      <span className="block text-sm font-medium">{l.name}</span>
-                      <span className="block text-[11px] leading-snug text-muted">{l.hint}</span>
-                    </span>
-                  </button>
-                ))}
-                {!looks && Array.from({ length: 9 }, (_, i) => <div key={i} className="placeholder aspect-[4/3]" />)}
-              </div>
+                  <span className="block p-3">
+                    <span className="block text-sm font-medium">{l.name}</span>
+                    <span className="block text-[11px] leading-snug text-muted">{l.hint}</span>
+                  </span>
+                </button>
+              ))}
+              {!looks && Array.from({ length: 9 }, (_, i) => <div key={i} className="placeholder aspect-[4/3]" />)}
             </div>
-
-            <label
-              className={`mt-4 block rounded-minimal border p-4 transition ${look === "custom" ? "border-sun ring-2 ring-sun/50" : "border-line/15"}`}
-              onClick={() => setLook("custom")}
-            >
-              <span className="flex items-center gap-2 text-sm font-medium">
-                <Wand2 size={14} className="text-sun" /> Describe your own look
-              </span>
-              <textarea
-                value={custom}
-                onChange={(e) => {
-                  setCustom(e.target.value);
-                  setLook("custom");
-                }}
-                rows={2}
-                maxLength={400}
-                placeholder="e.g. moody 1970s film photographs, warm grain, rainy city streets"
-                className="input mt-2 resize-none text-sm"
-              />
-            </label>
           </Step>
         )}
 
