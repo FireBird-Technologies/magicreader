@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, Check, Info, Paintbrush } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, useRef } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { NarratorCard, useCast } from "../components/NarratorCard";
 import { PagePicker, type OutlinePage } from "../components/PagePicker";
@@ -44,6 +44,8 @@ export default function Setup() {
   const [error, setError] = useState("");
   const [step, setStep] = useState(0);
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
+  // the free plan's page limit: shown when a change would keep more pages than it allows
+  const [limitPop, setLimitPop] = useState(false);
   const [looks, setLooks] = useState<LookOptions | null>(null);
   const [look, setLook] = useState("starry"); // a preset id: the first, Starry night oil, unless another is picked
   const [voices, setVoices] = useState<VoiceLibrary | null>(null);
@@ -78,12 +80,24 @@ export default function Setup() {
 
   const pages = useMemo(() => (book?.pages ?? []).map(([words, chapter_index, text], index) => ({ index, chapter_index, words, text })), [book]);
   const member = !!user?.is_pro;
-  // a free book has a few pages: start with the first of them kept, the rest skipped
+  // A free book has a few pages, any the reader likes: it starts with the first of them kept. Only when
+  // more are kept than allowed (the first load, or new pages from a PDF still being read) is it trimmed,
+  // keeping the earliest of the pages the reader has kept, so their own choice survives a refresh.
   const freeCap = member ? Infinity : user?.limits.free_pages ?? 5;
   useEffect(() => {
-    if (freeCap < pages.length) setSkipped(new Set(pages.filter((p) => p.index >= freeCap).map((p) => p.index)));
-  }, [pages, freeCap]);
+    if (member) return;
+    setSkipped((s) => {
+      const keptNow = pages.filter((p) => !s.has(p.index));
+      if (keptNow.length <= freeCap) return s;
+      const keep = new Set(keptNow.slice(0, freeCap).map((p) => p.index));
+      return new Set(pages.filter((p) => !keep.has(p.index)).map((p) => p.index));
+    });
+  }, [pages, freeCap, member]);
   const words = useMemo(() => pages.map((p) => p.words), [pages]);
+  // The page picker and the timeline may hold on to an older copy of the handlers below, so these read
+  // the current selection from here rather than from the render they were made in.
+  const latest = useRef({ skipped, pages, member, freeCap });
+  latest.current = { skipped, pages, member, freeCap };
   const kept = pages.length - skipped.size;
   const maxPages = notes?.max_pages ?? 300;
   // pages left once summarized: runs of kept pages folded together, never across chapters
@@ -115,20 +129,30 @@ export default function Setup() {
   if (book && book.status !== "draft") return <Navigate to={`/book/${id}`} replace />;
   if (error) return <p className="p-10 text-center text-sm text-ember">{error}</p>;
 
-  const toggle = (indices: number[], skip: boolean) =>
-    setSkipped((s) => {
-      const n = new Set(s);
-      indices.forEach((i) => (skip ? n.add(i) : n.delete(i)));
-      return n;
-    });
+  // Every change to the pages kept goes through here: on the free plan, one that would keep more
+  // than it allows is not made, and the limit is explained instead.
+  const choose = (next: Set<number>) => {
+    const { pages, member, freeCap } = latest.current;
+    if (!member && pages.length - next.size > freeCap) return setLimitPop(true);
+    setSkipped(next);
+  };
 
-  // Pages outside from..to are skipped; pages brought back inside the range are kept again.
-  const trim = (from: number, to: number) =>
-    setSkipped((s) => {
-      const n = new Set([...s].filter((i) => i >= from && i <= to));
-      pages.forEach((p) => (p.index < from || p.index > to) && n.add(p.index));
-      return n;
-    });
+  const toggle = (indices: number[], skip: boolean) => {
+    const n = new Set(latest.current.skipped);
+    indices.forEach((i) => (skip ? n.add(i) : n.delete(i)));
+    choose(n);
+  };
+
+  // Pages outside from..to are skipped; pages the range newly covers (it was widened) are kept again,
+  // while pages skipped by hand inside the old range stay skipped.
+  const trim = (from: number, to: number) => {
+    const { skipped: was, pages } = latest.current;
+    const keptNow = pages.filter((p) => !was.has(p.index)).map((p) => p.index);
+    const [oldFrom, oldTo] = keptNow.length ? [keptNow[0], keptNow[keptNow.length - 1]] : [from, to];
+    const n = new Set([...was].filter((i) => i >= from && i <= to && i >= oldFrom && i <= oldTo));
+    pages.forEach((p) => (p.index < from || p.index > to) && n.add(p.index));
+    choose(n);
+  };
 
   // the loader opens at once; the request runs behind it (pages/Preparing.tsx waits for it)
   const create = () => {
@@ -241,7 +265,7 @@ export default function Setup() {
                   </span>
                 ))}
               <span className="flex-1" />
-              <button className="btn-ghost text-sm" onClick={() => setSkipped(new Set())}>
+              <button className="btn-ghost text-sm" onClick={() => choose(new Set())}>
                 Keep all
               </button>
               <button className="btn-ghost text-sm" onClick={() => toggle(pages.filter((_, i) => words[i] < SHORT_PAGE).map((p) => p.index), true)}>
@@ -370,6 +394,22 @@ export default function Setup() {
           )}
         </div>
       </div>
+      {limitPop && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-night/60 p-4 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && setLimitPop(false)}>
+          <div role="alertdialog" aria-modal aria-labelledby="limit-title" className="card !bg-panel step-pop w-full max-w-sm p-6 text-center shadow-float">
+            <p id="limit-title" className="text-lg font-semibold">Only {freeCap} pages in the free version</p>
+            <p className="mt-2 text-sm text-muted">
+              Keep any {freeCap} pages you like: skip one to choose another. Magicreader Unlimited makes books of up to {user?.limits.max_pages ?? 300} pages.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <UpgradeButton />
+              <button className="btn-ghost" onClick={() => setLimitPop(false)} autoFocus>
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
