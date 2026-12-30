@@ -1,10 +1,14 @@
 """Fill a book's pages with illustrations, as fast as possible, and animate pages on request.
 
-1. One short LLM call sets the art style, recurring elements and palette.
-2. Pages are batched (per chapter, at most BATCH pages) and every batch asks the
-   LLM for its scene prompts in parallel. Batches are queued in reading order, so
-   the first pages finish first.
-3. Each prompt goes straight to the image model (ElevenLabs "Nano Banana 2" or
+1. One short LLM call sets the art style, recurring elements and palette (usually done
+   already, while the reader picked a look during setup).
+2. The opening page is painted at once from a short prompt made from its own text, with
+   no LLM call, so the first picture is ready within seconds, before the reader opens
+   the book.
+3. The other pages are batched (per chapter, at most BATCH pages) and every batch asks
+   the LLM for its scene prompts at the same time, with short inputs. Batches are queued
+   in reading order, so the first pages finish first.
+4. Each prompt goes straight to the image model (ElevenLabs "Nano Banana 2" or
    fal.ai FLUX schnell, both about a second or two), and each page is saved the
    moment its image is ready, so illustrations appear page by page while the user
    is already reading.
@@ -34,9 +38,10 @@ from . import llm
 
 log = logging.getLogger(__name__)
 
-BATCH = 8
-LLM_CONCURRENCY = 6
-IMAGE_CONCURRENCY = 6
+BATCH = 4  # small batches: each scene call reads and writes less, so it answers sooner
+LLM_CONCURRENCY = 8
+IMAGE_CONCURRENCY = 8
+CHAPTER_CONTEXT = 1500  # characters of the chapter digest each scene call gets
 VIDEO_GATE = asyncio.Semaphore(2)  # video jobs are long; keep a couple in flight
 _video_tasks: set[asyncio.Task] = set()  # strong refs so running jobs are not collected
 
@@ -83,6 +88,15 @@ async def _generate_image(client: httpx.AsyncClient, prompt: str, art_style: str
 
     data, mime, generation_id = await el.generate_image(client, full)
     return _store(IMAGE_DIR, data, mime), generation_id
+
+
+def quick_scene(chapter_title: str, text: str, recurring: str) -> str:
+    """A scene prompt straight from the page, with no LLM call: its opening sentences, and
+    the fixed looks of the book's characters and places so the first picture matches the rest."""
+    words = " ".join(text.split()[:60])
+    looks = f" Characters and places: {recurring.strip()[:300]}." if recurring and recurring.strip() else ""
+    where = f"From '{chapter_title}'. " if chapter_title else ""
+    return f"{where}An illustration of the most vivid moment in this passage: {words}.{looks}"
 
 
 def _declined(exc: Exception) -> bool:
@@ -168,7 +182,7 @@ async def illustrate_book(book_id: int) -> None:
 
     # the story, a chapter at a time: what every scene is written against
     sections = llm.chapter_sections([(title_, text) for _, _, title_, text in pages])
-    chapter_text = {t: llm.digest([(t, x)], budget=5000) for t, x in sections}
+    chapter_text = {t: llm.digest([(t, x)], budget=CHAPTER_CONTEXT) for t, x in sections}
 
     if chosen:
         style = chosen
@@ -195,8 +209,12 @@ async def illustrate_book(book_id: int) -> None:
         _video_tasks.add(task)
         task.add_done_callback(_video_tasks.discard)
 
+    # the opening page is painted on its own, at once (see quick_scene); the rest go through the LLM
+    first_page = next((p for p in pages if p[0] == opening), pages[0] if pages else None)
+    rest = [p for p in pages if p is not first_page]
+
     batches: list[list[tuple[int, int, str, str]]] = []
-    for page in pages:
+    for page in rest:
         if batches and batches[-1][-1][1] == page[1] and len(batches[-1]) < BATCH:
             batches[-1].append(page)
         else:
@@ -229,8 +247,13 @@ async def illustrate_book(book_id: int) -> None:
                     _save_page(page_id, image_status="failed")
 
         paintings: list[asyncio.Task] = []
+        if first_page:
+            page_id, _, chapter_title, text = first_page
+            scene = quick_scene(chapter_title, text, style.get("recurring_elements", ""))
+            _save_page(page_id, scene_prompt=scene)
+            paintings.append(asyncio.create_task(render(page_id, scene, chapter_title)))
 
-        async def run_batch(batch: list[tuple[int, int, str, str]], previous: str) -> list[str]:
+        async def run_batch(batch: list[tuple[int, int, str, str]]) -> None:
             chapter_title = batch[0][2]
             async with llm_gate:
                 try:
@@ -242,7 +265,6 @@ async def illustrate_book(book_id: int) -> None:
                         [text for _, _, _, text in batch],
                         style.get("story", ""),
                         chapter_text.get(chapter_title, ""),
-                        previous,
                     )
                 except Exception:
                     log.exception("scene writing failed for book %s", book_id)
@@ -252,20 +274,11 @@ async def illustrate_book(book_id: int) -> None:
             scenes += [f"{chapter_title}: {text[:220]}" for _, _, _, text in batch[len(scenes):]]
             for (page_id, *_), scene in zip(batch, scenes):
                 _save_page(page_id, scene_prompt=scene)
-            # painting starts at once, while the next batch of the chapter is being written
+            # painting starts the moment this batch's scenes are written
             paintings.extend(asyncio.create_task(render(pid, scene, chapter_title)) for (pid, *_), scene in zip(batch, scenes))
-            return scenes
 
-        async def run_chapter(chapter_batches: list[list[tuple[int, int, str, str]]]) -> None:
-            # in order, each batch picking up from the last picture before it
-            previous = ""
-            for batch in chapter_batches:
-                previous = (await run_batch(batch, previous))[-1]
-
-        by_chapter: dict[int, list[list[tuple[int, int, str, str]]]] = {}
-        for b in batches:
-            by_chapter.setdefault(b[0][1], []).append(b)
-        await asyncio.gather(*(run_chapter(cb) for cb in by_chapter.values()))
+        # every batch at once (the gates keep reading order: the first batches get the first turns)
+        await asyncio.gather(*(run_batch(b) for b in batches))
         await asyncio.gather(*paintings)
     # the book opens on its moving scene, so it is ready once that is made (or has failed)
     await asyncio.gather(*opening_video, return_exceptions=True)

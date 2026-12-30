@@ -126,7 +126,7 @@ class PageScenes(dspy.Signature):
     pages: list[str] = dspy.InputField(desc="Page texts in reading order")
 
     scenes: list[str] = dspy.OutputField(
-        desc="Exactly one prompt per page, same order, each under 60 words; a scene or a technical illustration (chart, map, plan, cutaway, 3D object, diagram), whichever shows the page best"
+        desc="Exactly one prompt per page, same order, each under 40 words; a scene or a technical illustration (chart, map, plan, cutaway, 3D object, diagram), whichever shows the page best"
     )
 
 
@@ -340,9 +340,9 @@ def write_scenes(
         story=story or "unknown",
         recurring_elements=recurring or "none",
         chapter_title=chapter_title,
-        chapter=chapter[:5000] or "unknown",
+        chapter=chapter[:1500] or "unknown",
         previous_scene=previous_scene or "none",
-        pages=[p[:900] for p in pages],
+        pages=[p[:600] for p in pages],
     )
     scenes = [s.strip() for s in (result.scenes or []) if isinstance(s, str) and s.strip()]
     # Models sometimes return one too few or too many: pad or trim to match.

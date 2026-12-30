@@ -6,8 +6,8 @@ import { useAuth } from "../lib/auth";
 import { Quill } from "../components/Quill";
 
 /** Shown once setup is done: one progress bar and Quill the mascot. The painted pages stay hidden until the book is opened.
- *  Most people skipped past it, so it moves on to the book by itself: after AUTO_OPEN_SECS, or sooner once every
- *  page is painted. */
+ *  Most people skipped past it, so it moves on to the book by itself: as soon as the first page's picture is
+ *  ready (loaded first, so the book opens on it), and after AUTO_OPEN_SECS at the latest. */
 
 const AUTO_OPEN_SECS = 20;
 
@@ -125,18 +125,29 @@ export default function Preparing() {
     return () => clearTimeout(t);
   }, [book, working, load]);
 
-  // on to the book by itself: a countdown, or a moment after the last page is painted
-  const finished = !!book && book.status !== "illustrating";
+  // on to the book by itself: once the first picture is ready, or when the countdown ends
+  const first = book?.pages?.[0];
+  const firstReady = !!first && first.image_status !== "pending";
   useEffect(() => {
     if (left <= 0) return void navigate(`/book/${id}`, { replace: true });
     const t = setTimeout(() => setLeft((n) => n - 1), 1000);
     return () => clearTimeout(t);
   }, [left, id, navigate]);
   useEffect(() => {
-    if (!finished) return;
-    const t = setTimeout(() => navigate(`/book/${id}`, { replace: true }), 1500); // let the cheer show first
-    return () => clearTimeout(t);
-  }, [finished, id, navigate]);
+    if (!firstReady) return;
+    let live = true;
+    const go = () => live && navigate(`/book/${id}`, { replace: true });
+    // load the picture before opening, so the book opens on it instead of a blank page
+    const url = first?.image_status === "ready" ? first.image_url : null;
+    if (url) {
+      const img = new Image();
+      img.onload = img.onerror = () => setTimeout(go, 800);
+      img.src = url;
+    } else setTimeout(go, 800);
+    return () => {
+      live = false;
+    };
+  }, [firstReady]); // only when the first picture arrives
 
   if (book?.status === "draft") return <Navigate to={`/book/${id}/setup`} replace />;
 
@@ -191,7 +202,7 @@ export default function Preparing() {
             </Link>
             <span className="text-xs text-muted">{done ? "Press Listen and the narrator begins." : "Pictures fill in behind the words as you read."}</span>
             <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted" aria-live="polite">
-              {done ? "Opening your book..." : `Opening your book in ${Math.max(left, 0)}s`}
+              {done || firstReady ? "Opening your book..." : `Opening your book in ${Math.max(left, 0)}s`}
             </span>
           </div>
         </section>
