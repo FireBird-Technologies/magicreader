@@ -26,6 +26,12 @@ const SUMMARIES = [
 ] as const;
 type Summary = (typeof SUMMARIES)[number]["id"];
 
+/** What the book can be translated into before it is read aloud; must match LANGUAGES on the server. */
+const LANGUAGES = [
+  "Arabic", "Chinese", "Dutch", "English", "French", "German", "Greek", "Hindi", "Indonesian", "Italian",
+  "Japanese", "Korean", "Polish", "Portuguese", "Russian", "Spanish", "Swedish", "Turkish", "Ukrainian", "Urdu",
+] as const;
+
 /** A draft as setup sees it: a few numbers and the opening words of each page, for documents of any size. */
 // ocr: the pictures in a PDF still being read on the server, first pages first (pages are added as they are read)
 type Reading = { status: "running" | "done" | "failed"; done: number; total: number; notes?: UploadNotes };
@@ -54,6 +60,7 @@ export default function Setup() {
   const reading = book?.ocr?.status === "running" ? book.ocr : null;
   const notes = book?.ocr?.notes ? { ...uploadNotes, ...book.ocr.notes } as UploadNotes : uploadNotes;
   const [summary, setSummary] = useState<Summary>("none");
+  const [language, setLanguage] = useState(""); // "": the book's own language
 
   useEffect(() => {
     api.get<Outline>(`/books/${id}/outline`).then(setBook).catch((e) => setError((e as Error).message));
@@ -164,6 +171,7 @@ export default function Setup() {
         look,
         voice_id: voice,
         summary,
+        language: language || null,
       })
       .then(() => refresh());
     startSetup(id, request);
@@ -350,6 +358,23 @@ export default function Setup() {
 
         {step === 2 && (
           <Step title="Who should read it to you?" sub="Press play on a portrait to hear them. You can change the narrator at any time while reading.">
+            <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <label htmlFor="language" className="eyebrow">Language</label>
+              <select
+                id="language"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="cursor-pointer rounded-full border border-sun bg-sun px-4 py-1.5 text-sm font-medium text-night shadow-lift transition hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-sun/60 focus:ring-offset-2 focus:ring-offset-canvas"
+              >
+                <option value="" className="bg-panel text-ink">Same as the book</option>
+                {LANGUAGES.map((l) => (
+                  <option key={l} value={l} className="bg-panel text-ink">{l}</option>
+                ))}
+              </select>
+              <span className="text-xs text-muted">
+                {language ? `The pages are translated into ${language}, and the narrator reads them in ${language}.` : "Read in the language it was written in."}
+              </span>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {cast.length
                 ? cast.map((v) => <NarratorCard key={v.voice_id} voice={v} selected={voice === v.voice_id} onSelect={() => setVoice(v.voice_id)} />)

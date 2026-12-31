@@ -9,8 +9,9 @@ import { VanGoghScreen } from "../components/VanGoghLoader";
  * Shown the moment the reader finishes setup: nothing but a wide Van Gogh loader. Behind it the
  * server paints (the first page first, often already started during the look step), narrates and
  * composes the music, all at once, and this screen loads the first pictures as they arrive. It
- * stays for at least WAIT_SECS and until the first page's picture is ready and loaded, so the
- * book always opens on a painted page (at most MAX_WAIT_SECS, in case painting is stuck).
+ * stays for at least WAIT_SECS and until the first page's picture is ready and loaded and its
+ * narration is made, so the book opens on a painted page that plays at once when Listen is pressed
+ * (at most MAX_WAIT_SECS, in case painting or narrating is stuck).
  */
 const WAIT_SECS = 15;
 const PHRASES = ["Painting your book", "Adding magic", "Mixing the colours", "Teaching the narrator your story", "Composing the music"];
@@ -26,6 +27,10 @@ export default function Preparing() {
   const [timeUp, setTimeUp] = useState(false);
   const [tooLong, setTooLong] = useState(false);
   const [firstLoaded, setFirstLoaded] = useState(false);
+  // the first page's narration, asked for once its picture is done: by then any summary or translation
+  // is finished, so the narration is of the final text (the server joins the narration it already started)
+  const [firstPainted, setFirstPainted] = useState(false);
+  const [audioDone, setAudioDone] = useState(false);
   const loaded = useRef(new Set<string>());
 
   // the setup request started on the last setup step
@@ -62,6 +67,7 @@ export default function Preparing() {
             }
             // a first page that could not be painted opens as it is, rather than keeping the reader waiting
             if (i === 0 && p.image_status !== "pending" && p.image_status !== "ready") setFirstLoaded(true);
+            if (i === 0 && p.image_status !== "pending") setFirstPainted(true);
           });
           timer = setTimeout(poll, 1500);
         })
@@ -73,6 +79,19 @@ export default function Preparing() {
     };
   }, [setupDone, error, id]);
 
+  // a page that cannot be narrated (no narration on the server, an error) opens all the same
+  useEffect(() => {
+    if (!firstPainted) return;
+    let live = true;
+    api
+      .blob(`/books/${id}/pages/0/audio`)
+      .catch(() => {})
+      .finally(() => live && setAudioDone(true));
+    return () => {
+      live = false;
+    };
+  }, [firstPainted, id]);
+
   useEffect(() => {
     const t = setTimeout(() => setTimeUp(true), WAIT_SECS * 1000);
     const cap = setTimeout(() => setTooLong(true), MAX_WAIT_SECS * 1000);
@@ -82,8 +101,8 @@ export default function Preparing() {
     };
   }, []);
 
-  // open the book once the wait is over and its first picture is in (the brush finishes first)
-  const ready = timeUp && setupDone && !error && (firstLoaded || tooLong);
+  // open the book once the wait is over, its first picture is in and its first narration made (the brush finishes first)
+  const ready = timeUp && setupDone && !error && ((firstLoaded && audioDone) || tooLong);
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => navigate(`/book/${id}`, { replace: true }), 700);
