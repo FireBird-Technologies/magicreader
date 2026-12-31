@@ -142,7 +142,7 @@ async def upload_book(
             raise HTTPException(402, "The free plan makes one book. Get Magicreader Unlimited to make as many as you like.")
 
     if Path(file.filename or "").suffix.lower() not in SUPPORTED:
-        raise HTTPException(400, "Upload a PDF, DOCX, TXT or Markdown file")
+        raise HTTPException(400, "Upload a PDF, DOCX, TXT or Markdown file, or a call transcript (VTT, SRT)")
     data = await file.read()
     if len(data) > settings.max_upload_mb * 1024 * 1024:
         raise HTTPException(413, f"Files up to {settings.max_upload_mb} MB")
@@ -258,6 +258,14 @@ class SetupIn(BaseModel):
     custom_style: str | None = None
     voice_id: str | None = None
     summary: str = "none"  # "none", or a SUMMARIES level
+    language: str | None = None  # a LANGUAGES name to translate into; None keeps the book's own language
+
+
+# What a book can be translated into in setup: names the LLM and the narration both understand.
+LANGUAGES = {
+    "Arabic", "Chinese", "Dutch", "English", "French", "German", "Greek", "Hindi", "Indonesian", "Italian",
+    "Japanese", "Korean", "Polish", "Portuguese", "Russian", "Spanish", "Swedish", "Turkish", "Ukrainian", "Urdu",
+}
 
 
 # How hard each summary level condenses: pages folded into one, and the share of their words kept.
@@ -279,9 +287,9 @@ def _groups(pages: list[Page], fold: int) -> list[list[Page]]:
     return out
 
 
-async def _summarize_then_make(book_id: int, level: str) -> None:
-    """Condense the kept pages, then paint and narrate the shorter book."""
-    fold, share = SUMMARIES[level]
+async def _retell_then_make(book_id: int, level: str | None, language: str | None) -> None:
+    """Condense the kept pages (a SUMMARIES level) and/or translate them, then paint and narrate the result."""
+    fold, share = SUMMARIES[level] if level else (1, 1.0)
     try:
         with SessionLocal() as db:
             book = db.get(Book, book_id)
@@ -290,9 +298,17 @@ async def _summarize_then_make(book_id: int, level: str) -> None:
 
             async def one(group: list[Page]) -> str:
                 text = "\n\n".join(p.text for p in group)
-                target = max(40, round(len(text.split()) * share))
                 async with gate:
-                    return await asyncio.to_thread(llm.condense, text, target, group[0].chapter_title)
+                    if level:
+                        target = max(40, round(len(text.split()) * share))
+                        text = await asyncio.to_thread(llm.condense, text, target, group[0].chapter_title)
+                    if language:
+                        text = await asyncio.to_thread(llm.translate, text, language, group[0].chapter_title)
+                return text
+
+            async def title(t: str) -> str:
+                async with gate:
+                    return await asyncio.to_thread(llm.translate, t, language)
 
             retold = await asyncio.gather(*(one(g) for g in groups))
             for group, text in zip(groups, retold):
@@ -301,9 +317,17 @@ async def _summarize_then_make(book_id: int, level: str) -> None:
                     db.delete(extra)
             db.flush()
             _renumber(book, [g[0] for g in groups])
+            if language:
+                # the chapter titles too, on the book and on each of its pages
+                old = list(book.chapters or [])
+                new = list(await asyncio.gather(*(title(t) for t in old)))
+                book.chapters = new
+                for p in book.pages:
+                    if p.chapter_index < len(new):
+                        p.chapter_title = new[p.chapter_index][:300]
             db.commit()
     except Exception:
-        log.exception("could not summarize %s; making it from the full pages", book_id)
+        log.exception("could not retell %s (summary %s, language %s); making it from the pages as they were", book_id, level, language)
     task = asyncio.create_task(prenarrate(book_id))
     _prenarrations.add(task)
     task.add_done_callback(_prenarrations.discard)
@@ -327,6 +351,8 @@ async def setup_book(
         raise HTTPException(400, "Unknown summary level")
     if body.summary != "none" and not has_paid_plan(user):
         raise HTTPException(402, "Summarizing is part of Magicreader Unlimited")
+    if body.language is not None and body.language not in LANGUAGES:
+        raise HTTPException(400, "Unknown language")
     final = len(_groups(pages, SUMMARIES[body.summary][0])) if body.summary in SUMMARIES else len(pages)
     cap = page_cap(user)
     if final > cap:
@@ -370,8 +396,8 @@ async def setup_book(
     book.status = "illustrating"
     db.commit()
     db.refresh(book)
-    if body.summary in SUMMARIES:
-        background.add_task(_summarize_then_make, book.id, body.summary)
+    if body.summary in SUMMARIES or body.language:
+        background.add_task(_retell_then_make, book.id, body.summary if body.summary in SUMMARIES else None, body.language)
         return owner_book_out(book)
     # the first narration starts now, alongside the painting (not queued behind it)
     task = asyncio.create_task(prenarrate(book.id))

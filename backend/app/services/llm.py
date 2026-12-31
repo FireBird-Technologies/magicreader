@@ -160,6 +160,17 @@ class Condense(dspy.Signature):
     retelling: str = dspy.OutputField()
 
 
+class Translate(dspy.Signature):
+    """Translate this passage of a book into the target language, as a literary translator would:
+    faithful to its meaning, tone, tense and dialogue, reading naturally to a native reader. Keep
+    names as they are, and keep its paragraph breaks. Give only the translation (no notes)."""
+
+    chapter_title: str = dspy.InputField()
+    passage: str = dspy.InputField()
+    language: str = dspy.InputField(desc="The language to translate into")
+    translation: str = dspy.OutputField()
+
+
 @lru_cache(maxsize=None)
 def _predictor(signature: type[dspy.Signature], size: Size) -> dspy.Predict:
     predictor = dspy.Predict(signature)
@@ -379,6 +390,19 @@ def condense(passage: str, target_words: int, chapter_title: str) -> str:
         except Exception:
             log.warning("condense failed, keeping the key sentences instead", exc_info=True)
     return _key_sentences(passage, target_words)
+
+
+def translate(passage: str, language: str, chapter_title: str = "") -> str:
+    """The passage in `language`; the passage as it was when there is no LLM or it fails."""
+    if not settings.llm_api_key or not passage.strip():
+        return passage
+    try:
+        text = (_run(Translate, chapter_title=chapter_title, passage=passage, language=language).translation or "").strip()
+        if text:
+            return text
+    except Exception:
+        log.warning("translate failed, keeping the original text", exc_info=True)
+    return passage
 
 
 def _key_sentences(passage: str, target_words: int) -> str:

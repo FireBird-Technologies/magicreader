@@ -25,7 +25,8 @@ from ..config import settings
 
 log = logging.getLogger(__name__)
 
-SUPPORTED = {".pdf", ".docx", ".txt", ".md", ".markdown"}
+# .vtt and .srt: call and meeting transcripts (Zoom's "Audio transcript" download is a .vtt)
+SUPPORTED = {".pdf", ".docx", ".txt", ".md", ".markdown", ".vtt", ".srt"}
 
 _HEADING_RE = re.compile(
     r"^\s*(chapter|part|book|prologue|epilogue|introduction|preface|afterword|act)\b[\s\w:.\-]{0,80}$",
@@ -445,6 +446,54 @@ def _from_text(data: bytes, markdown: bool) -> tuple[str, list[tuple[str, str]]]
     return title, out
 
 
+_CUE_TIME = re.compile(r"^\s*(?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3}\s*-->")
+_VOICE = re.compile(r"^<v(?:\.[^ >]*)?\s+([^>]+)>(.*?)(?:</v>)?$", re.S)  # Teams and others: <v Name>words</v>
+_SPEAKER = re.compile(r"^([^:\n]{1,60}?):\s+(.+)$", re.S)                 # Zoom: "Name: words"
+_TRANSCRIPT_PARAGRAPH = 160  # words: one speaker's long stretch is split into paragraphs of about this
+
+
+def _from_transcript(data: bytes) -> tuple[str, list[tuple[str, str]]]:
+    """A call or meeting transcript (WebVTT or SubRip) as paragraphs: the timings and cue numbers go, and
+    each speaker's run of lines becomes one paragraph that starts with their name ("Ana: ...")."""
+    text = data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    cues: list[tuple[str, str]] = []  # (speaker, words)
+    for block in re.split(r"\n\s*\n", text):
+        lines = [ln.strip() for ln in block.strip().split("\n") if ln.strip()]
+        timing = next((i for i, ln in enumerate(lines) if _CUE_TIME.match(ln)), None)
+        if timing is None:
+            continue  # the WEBVTT header, NOTE and STYLE blocks
+        words = " ".join(lines[timing + 1:])
+        speaker = ""
+        voice = _VOICE.match(words)
+        if voice:
+            speaker, words = voice.group(1).strip(), voice.group(2)
+        words = re.sub(r"<[^>]+>", "", words).strip()  # styling tags: <i>, <c.colour>, timestamps
+        if not voice:
+            named = _SPEAKER.match(words)
+            if named and not re.search(r"https?$", named.group(1)):
+                speaker, words = named.group(1).strip(), named.group(2).strip()
+        if words:
+            cues.append((speaker, words))
+    if not cues:
+        raise ValueError("No spoken lines found in this transcript.")
+
+    out: list[tuple[str, str]] = []
+    run_speaker, run = None, []
+    def flush() -> None:
+        if run:
+            joined = " ".join(run)
+            out.append(("p", f"{run_speaker}: {joined}" if run_speaker else joined))
+            run.clear()
+    for speaker, words in cues:
+        # a new speaker starts a new paragraph, and so does a long stretch of one speaker
+        if speaker != run_speaker or sum(len(w.split()) for w in run) >= _TRANSCRIPT_PARAGRAPH:
+            flush()
+            run_speaker = speaker
+        run.append(words)
+    flush()
+    return "", out
+
+
 # ---------------------------------------------------------------------------
 
 
@@ -453,7 +502,7 @@ def parse_document(filename: str, data: bytes, ocr_limit: int | None = None, ocr
     """ocr_limit, ocr_cache and on_progress are for PDFs; see _from_pdf."""
     ext = Path(filename).suffix.lower()
     if ext not in SUPPORTED:
-        raise ValueError(f"Unsupported file type {ext}. Use PDF, DOCX, TXT or Markdown.")
+        raise ValueError(f"Unsupported file type {ext}. Use PDF, DOCX, TXT, Markdown or a call transcript (VTT, SRT).")
     notes: dict = {}
     if ext == ".pdf":
         title, items, notes = _from_pdf(data, ocr_limit, ocr_cache, on_progress)
@@ -462,6 +511,8 @@ def parse_document(filename: str, data: bytes, ocr_limit: int | None = None, ocr
             title, items = items[0][1], items[1:]
     elif ext == ".docx":
         title, items = _from_docx(data)
+    elif ext in {".vtt", ".srt"}:
+        title, items = _from_transcript(data)
     else:
         title, items = _from_text(data, markdown=ext in {".md", ".markdown"})
 
